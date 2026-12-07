@@ -1,0 +1,15 @@
+{
+  "name": "zelon-router",
+  "version": "1.6.0",
+  "private": true,
+  "type": "module",
+  "description": "Pool multiple Claude web accounts behind one OpenAI-compatible API",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

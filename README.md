@@ -1,0 +1,289 @@
+# Zelon Router
+
+A local web dashboard that pools multiple free **claude.ai** accounts behind **one OpenAI-compatible API**.
+
+- Add any number of Claude web sessions (`sessionKey` cookies)
+- One endpoint: `http://localhost:9099/v1`
+- Round-robin / random / least-used routing with automatic failover
+- Live model catalog pulled from each Claude account (models + effort levels)
+- Functional effort control (`low`, `medium`, `high`, `xhigh`/Extra, `max`) plus Auto
+- Live 5-hour and weekly usage meters per Claude account
+- Cloudflare-safe requests using cookies captured from a real Chrome window
+- Automatic retry for transient rate limits, 24h hold on expired sessions, live logs
+- API keys, an in-browser playground, traffic chart, and dark 9router-style UI
+
+> This talks to the unofficial Claude web API. Use accounts you own. It can break whenever Anthropic changes the website, and free plans have message limits.
+
+---
+
+## Requirements
+
+- Node.js **22 or newer** (uses built-in `fetch` and WebSocket, no npm packages)
+- A free account at [claude.ai](https://claude.ai)
+- Chrome, Edge, or Brave for the one-click browser login (manual `sessionKey` paste works in any browser)
+
+## Quick start
+
+1. Double-click **`Start Zelon Router.bat`**  
+   or run:
+   ```
+   npm start
+   ```
+2. Open **http://localhost:9099**
+3. Go to **Accounts → Browser login** (or **Add account** to paste a `sessionKey`)
+4. Go to **API Keys → Create key**
+5. Point any OpenAI client at `http://localhost:9099/v1`
+
+The server binds to `127.0.0.1` only by default. Data is stored in `data/db.json`.
+
+## One-click browser login
+
+1. Open **Accounts → Browser login**.
+2. A temporary Chrome/Edge window opens at `claude.ai/login` with its own throwaway profile.
+3. Sign in to the Claude account there. The router watches that window and detects the `sessionKey` **and the Cloudflare cookies** automatically.
+4. It verifies the session, adds the account, and closes the window by itself.
+5. Repeat for each account — every login gets a fresh profile, so accounts never mix.
+
+The Cloudflare cookies are what let server-side requests behave like a normal browser and avoid the “429 Rate limited” loop. When you add an account by pasting a `sessionKey`, a small Chrome window briefly opens to capture them too. Press **Test** on an account at any time to refresh the session and its Cloudflare cookies.
+
+If Chrome/Edge/Brave is installed somewhere unusual, set `BROWSER_PATH` to its executable.
+
+## Usage limits, caching, and account switching
+
+Claude reports its limit windows inside each completion stream. The router captures them and shows **5-hour** and **7-day** utilization (plus resets) on the Overview and Accounts pages. Free accounts usually use both windows; Pro/Max/Ultra accounts may expose different or additional windows. There is no separate public “usage” endpoint for free accounts, so the numbers appear after the first reply and refresh with every reply.
+
+Conversation reuse and caching (on by default):
+
+- The router keeps a Claude conversation per account + session and sends only the **new turn**, reusing the prior conversation and its prompt cache. This is what gives long conversations without re-sending the whole transcript every time.
+- Pass **`X-Session-Id`** (header) or **`user` / `session_id`** (JSON body) for stateless clients. Without one, the router derives a stable key from the system prompt + first user message; clients that send full history still reuse correctly.
+- Sessions stick to the account that owns their conversation, even across round-robin. If that account is cooling, the request fails over and the full `messages` history is rebuilt for the new account, so context is preserved for normal OpenAI clients.
+- Turn reuse off in **Settings → Reuse Claude conversations** if you prefer stateless one-shot calls.
+- Claude sometimes emits `cache_performance`; the router stores it and shows cache read/write tokens when present.
+- Web accounts are limited by messages/windows, not billed per input/output token. Reuse mainly saves prompt work and keeps conversation memory.
+
+Account switching:
+
+- Yes — the **full OpenAI `messages` history** is rebuilt into the prompt when an account without an existing conversation takes over, so normal clients can continue seamlessly.
+- No — Claude’s own **Memory, Projects, and account preferences** are per account and are not transferred. Put important context in the system prompt/messages.
+- Reused conversations stay on Claude’s side; set reuse off if you want each reply deleted.
+
+## How long does a session last?
+
+A `sessionKey` is a normal claude.ai login cookie, not a short-lived token. It usually keeps working for weeks or months, but Anthropic can expire it at any time — logging out on claude.ai, changing the password, or a security reset will invalidate it.
+
+- The router marks an invalid session **Re-auth** and holds it for 24h; click **Test** after adding a fresh cookie.
+- Free-plan limits are separate: momentary rate limits are retried automatically, then cool the account for 1 minute; a real message-limit error uses the configured cooldown (default 60 minutes), even though the session itself is still valid.
+
+## Getting a sessionKey manually
+
+1. Sign in to the free account at **claude.ai** in your browser.
+2. Open DevTools (`F12`) → **Application** (Chrome) or **Storage** (Firefox).
+3. Open **Cookies → https://claude.ai**.
+4. Copy the value of the cookie named **`sessionKey`** (starts with `sk-ant-sid01-`).
+5. Paste it into **Add account**. The router verifies it and detects the organization ID.
+
+To connect several accounts at once, paste **one sessionKey per line** in the Add account dialog. Accounts are labelled in order and verified individually; failed keys are reported without blocking the rest.
+
+If verification fails but you know the org UUID, expand **Advanced options**, paste the organization ID, or tick “Save even if the session check fails”.
+
+## Use it
+
+### curl
+
+```bash
+curl http://localhost:9099/v1/chat/completions \
+  -H "Authorization: Bearer sk-zr-YOUR_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"auto","effort":"medium","messages":[{"role":"user","content":"Hello"}]}'
+```
+
+`"model":"auto"` uses the model Claude reports as your account default. `effort` is optional (`low`, `medium`, `high`, `xhigh`, `max`; `"extra"` maps to `xhigh`), and `"auto"` follows Claude's per-model default.
+
+### JavaScript (openai package)
+
+```js
+import OpenAI from "openai";
+
+const client = new OpenAI({
+  baseURL: "http://localhost:9099/v1",
+  apiKey: "sk-zr-YOUR_KEY",
+});
+
+const reply = await client.chat.completions.create({
+  model: "auto",
+  // @ts-expect-error router extension
+  effort: "medium",
+  messages: [{ role: "user", content: "Hello!" }],
+});
+console.log(reply.choices[0].message.content);
+```
+
+### Python (openai package)
+
+```python
+from openai import OpenAI
+
+client = OpenAI(
+    base_url="http://localhost:9099/v1",
+    api_key="sk-zr-YOUR_KEY",
+)
+
+reply = client.chat.completions.create(
+    model="auto",
+    messages=[{"role": "user", "content": "Hello!"}],
+    extra_body={"effort": "medium"},
+)
+print(reply.choices[0].message.content)
+```
+
+Streaming (`"stream": true`) and `stream_options.include_usage` are supported. Tool/function calling and images are not translated — prompts are routed as text.
+
+## Endpoints
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `POST` | `/v1/chat/completions` | OpenAI-compatible chat, streaming or JSON |
+| `GET` | `/v1/models` | Available model aliases |
+| `GET` | `/health` | Liveness and account counts |
+| `GET` | `/api/state` | Dashboard data (accounts, keys, logs, stats) |
+| `POST` | `/api/accounts` | Add a Claude session |
+| `POST` | `/api/models/sync` | Refresh live models and effort levels |
+| `POST` | `/api/login/browser` | Start a one-click browser login |
+| `GET` | `/api/login/browser/:id` | Poll a browser login |
+| `DELETE` | `/api/login/browser/:id` | Cancel a browser login |
+| `POST` | `/api/accounts/:id/test` | Re-verify a session and refresh Cloudflare cookies |
+| `PATCH` | `/api/accounts/:id` | Rename, enable/disable |
+| `DELETE` | `/api/accounts/:id` | Remove an account |
+| `POST` | `/api/keys` | Create an API key |
+| `DELETE` | `/api/keys/:id` | Revoke a key |
+| `PUT` | `/api/settings` | Update routing settings |
+| `DELETE` | `/api/logs` | Clear logs |
+
+## Models and effort
+
+The router reads Claude's **live model catalog** per account from the
+`model_selector` endpoint, so the dashboard and `/v1/models` always match what
+Claude actually offers that account. Free accounts typically expose Sonnet 5.5,
+Haiku 5.5, Sonnet 5, Sonnet 4.6, and the legacy Opus entries; Pro/Max/Ultra
+models appear as disabled upstream and are hidden from routing.
+
+- `model: "auto"` → the account's Claude-selected model.
+- A specific ID such as `claude-sonnet-5-5` → that model; accounts that cannot
+  use it are skipped and the next healthy account is tried.
+- `effort` / `reasoning_effort` → `low`, `medium`, `high`, `xhigh` (Extra), or
+  `max`; unsupported values fall back to the model's recommended effort.
+- `"auto"` (default) follows Claude's per-model default. The final applied
+  effort is shown in the dashboard log and playground badge.
+
+Press **Settings → Sync now** to refresh the catalog immediately; it also
+refreshes automatically every six hours and whenever an account is verified.
+
+## Configuration
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `PORT` | `9099` | HTTP port |
+| `HOST` | `127.0.0.1` | Bind address; use `0.0.0.0` to expose on LAN |
+| `ADMIN_TOKEN` | *(empty)* | If set, dashboard/admin API requires it (the UI prompts once) |
+| `BROWSER_PATH` | auto-detect | Chrome/Edge/Brave executable for one-click login |
+
+Examples (PowerShell):
+
+```powershell
+$env:PORT=9100; npm start
+$env:HOST="0.0.0.0"; $env:ADMIN_TOKEN="change-me"; npm start
+```
+
+## How routing works
+
+1. Pick enabled accounts that are not cooling down and not already busy.
+2. Order them by strategy: least recently used (default), random, or fewest requests.
+3. Merge the OpenAI `messages` into one Claude prompt and call the web completion endpoint.
+4. A transient 429 is retried up to 4 times; if it persists the account cools down for 1 minute. A real message-limit error uses the configured cooldown (default 60 min).
+5. On an expired session it goes into re-auth for 24h.
+6. Before any token reaches the client, failures fail over to the next account. Mid-stream failures end the stream with an error event.
+
+Use **Test** to re-verify a session and clear its cooldown. Temporary conversations are deleted after each reply when that setting is enabled.
+
+## Security & limitations
+
+- `data/db.json` stores session cookies **in plaintext**. Keep the folder private; add `data/` to backups carefully.
+- The API is **open while zero API keys exist**. Create a key before setting `HOST=0.0.0.0`.
+- These are web sessions, not the paid Anthropic API. Anthropic may rate-limit, expire, or flag accounts.
+- Node’s TLS fingerprint can trigger Cloudflare (`HTTP 403`). If every account fails right after adding, try another network or run locally on a residential connection.
+- No tool/function calling, no image input, no exact system-prompt semantics — text is embedded into the prompt.
+
+## Going live (domain, Hostinger, VPS)
+
+This is a **long-running Node.js 22+ app**, not a PHP site. It needs a persistent process, outbound HTTPS, SSE streaming, a writable `data/` directory, and Chrome/Chromium with a display for Cloudflare cookie refresh.
+
+- **Hostinger shared hosting is not suitable.** Typical shared/PHP plans cannot keep the Node process alive, spawn Chrome, or support the browser cookie capture. A PHP rewrite could proxy requests, but it would lose the one-click login/Cloudflare refresh and is not recommended.
+- **Use a VPS**: Hostinger VPS/KVM or similar (Ubuntu 22/24, Node 22/24, 2 vCPU / 2–4 GB RAM). Run the router with `HOST=127.0.0.1`, put Nginx + HTTPS in front with buffering off for `/v1`, install Chrome/Chromium plus `Xvfb` for cookie refresh, and keep it alive with `systemd` or `pm2`.
+- **Alternative for 2–3 devices**: run it on an always-on Windows PC/mini-PC and expose `localhost:9099` through **Cloudflare Tunnel** (or ngrok) on your domain. No port forwarding, and Chrome works normally for cookie refresh.
+- Moving to a new server/IP invalidates old Cloudflare clearance; press **Test** for each account on the new host to recapture cookies.
+- Sharing: create API keys, set `ADMIN_TOKEN`, use HTTPS, and add Nginx/Cloudflare rate limits. Then add `https://your-domain/v1` + key as an OpenAI-compatible upstream in 9router.
+- Capacity: 2 devices and 2 concurrent users are trivial for a small VPS. Claude’s message windows/limits are the real bottleneck, not the server.
+
+## Docker / Hostinger Docker Manager
+
+The repo ships a production Docker image with Chromium + Xvfb, so browser login and Cloudflare cookie refresh work on a headless server.
+
+1. **Push the folder to GitHub** (private is fine).
+2. **Build the image**
+   - GitHub Actions (`.github/workflows/docker.yml`) builds `ghcr.io/<owner>/<repo>:latest` on push to `main`/`master`.
+   - Either make that package public, or add GitHub Container Registry credentials in Docker Manager.
+   - Alternatively SSH into the VPS and run:
+     ```bash
+     git clone https://github.com/<you>/claude-router.git
+     cd claude-router
+     cp docker-compose.yml docker-compose.local.yml
+     # edit ADMIN_TOKEN
+     docker compose -f docker-compose.local.yml up -d --build
+     ```
+3. **Deploy in Hostinger Docker Manager**
+   - Create a **Compose** project and paste `docker-compose.image.yml`; replace `ghcr.io/OWNER/REPO:latest` and `ADMIN_TOKEN`.
+   - If Docker Manager supports building from a Git repo, use `docker-compose.yml` instead.
+   - Keep the volume `./data:/app/data` persistent. Do not recreate it on deploy.
+   - Publish port `9099`; use Hostinger’s domain/reverse proxy or Cloudflare with HTTPS.
+4. **After first deploy**, open the dashboard → **Test** each account once. The container’s Chromium (under Xvfb) captures that server’s Cloudflare cookies. Re-run Test if you change server/IP.
+5. **Resources**: 2 GB RAM minimum (4 GB comfortable), 10+ GB disk, `shm_size: 1gb`. Only one container is needed; 2–3 devices / 2 concurrent users are well within capacity.
+6. **Backups**: back up the `data/` volume (`db.json` plus browser profiles). It contains session and Cloudflare cookies.
+
+The image uses `BROWSER_NO_SANDBOX=1` and `BROWSER_CONTAINER=1` so Chromium runs inside Docker; `docker-entrypoint.sh` starts Xvfb before Node.
+
+## Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| `Port 9099 is already in use` | Run with `PORT=9100 npm start` or stop the other process |
+| Browser login window does not open | Install Chrome/Edge/Brave, or set `BROWSER_PATH`; paste a `sessionKey` manually as fallback |
+| Browser login says “already connected” | That Claude account is already in the pool — remove the old entry first |
+| `Claude returned HTTP 403` / Cloudflare | Network/IP blocked; retry or use another connection |
+| `HTTP 429 — Rate limited` | Click **Test** on the account to refresh its Cloudflare cookies; add another account if Claude's message quota is actually exhausted |
+| Model missing from the picker | Press **Settings → Sync now**; the model may be Pro-only on that account |
+| `HTTP 401` / session expired | Copy a fresh `sessionKey` and press **Test** |
+| “No Claude organization” | Open claude.ai with that session once, then re-add |
+| Playground says no accounts | Add an account and wait for the green **Healthy** badge |
+| Requests fail after a few messages | Free-plan message limit reached; wait for the cooldown |
+
+## Project layout
+
+```
+claude-router/
+├─ server.js              HTTP server, static files, OpenAI routes
+├─ lib/
+│  ├─ claude.js           Claude web session client + SSE parser
+│  ├─ router.js           account selection, cooldowns, stats
+│  ├─ chat.js             OpenAI messages → Claude prompt; failover
+│  ├─ api.js              dashboard + OpenAI handlers
+│  ├─ browser-login.js    temporary Chrome + cookie capture
+│  ├─ store.js            JSON persistence (data/db.json)
+│  ├─ models.js           live catalog, model + effort resolution
+│  ├─ http.js             JSON/SSE helpers
+│  └─ util.js             shared helpers
+├─ public/                dashboard (vanilla HTML/CSS/JS)
+├─ data/                  created on first run
+└─ Start Zelon Router.bat
+```
+
+No build step. No dependencies to install.

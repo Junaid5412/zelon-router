@@ -1,0 +1,2204 @@
+const $ = (selector, root = document) => root.querySelector(selector);
+const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+
+const PAGES = {
+  overview: {
+    title: 'Overview',
+    subtitle: 'Your Claude pool at a glance.',
+  },
+  accounts: {
+    title: 'Accounts',
+    subtitle: 'Connect and manage free Claude web sessions.',
+  },
+  keys: {
+    title: 'API Keys',
+    subtitle: 'Control which clients can reach your OpenAI-compatible endpoint.',
+  },
+  playground: {
+    title: 'Playground',
+    subtitle: 'Test the pool without writing any code.',
+  },
+  logs: {
+    title: 'Logs',
+    subtitle: 'Every routed request, success and failure.',
+  },
+  settings: {
+    title: 'Settings',
+    subtitle: 'Routing strategy, cooldowns and defaults.',
+  },
+};
+
+const ICON = {
+  users:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><path d="M16 5.5a3 3 0 0 1 0 5.8"/><path d="M17.5 14.2A5.5 5.5 0 0 1 21 19"/></svg>',
+  bolt:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4.5 13.5H11l-1 8.5L20 10.5h-6.5L13 2Z"/></svg>',
+  check:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>',
+  clock:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  chat:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8.5 8.5 0 0 1-8.5 8.5H6l-3 2 1-4.2A8.5 8.5 0 1 1 21 12Z"/><path d="M8 11h.01M12 11h.01M16 11h.01"/></svg>',
+  key:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.4-8.4"/><path d="m16.5 6.5 2.2 2.2"/><path d="m14 9 2.2 2.2"/></svg>',
+  trash:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6.5 7l.8 12a1 1 0 0 0 1 .9h7.4a1 1 0 0 0 1-.9l.8-12"/><path d="M10 11v5M14 11v5"/></svg>',
+  pulse:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-7 4 14 2.5-7h5"/></svg>',
+  copy:
+    '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>',
+  plus:
+    '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  refresh:
+    '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4v7h-7"/></svg>',
+};
+
+const state = {
+  data: null,
+  page: 'overview',
+  refreshing: false,
+  errorsOnly: false,
+  adminToken: localStorage.getItem('zr_admin_token') || '',
+  chat: {
+    messages: [],
+    busy: false,
+    model: localStorage.getItem('zr_pg_model') || 'auto',
+    effort: localStorage.getItem('zr_pg_effort') || 'auto',
+    sessionId: localStorage.getItem('zr_pg_session') || '',
+    system: localStorage.getItem('zr_pg_system') || '',
+    showSystem: false,
+  },
+};
+
+function newChatSessionId() {
+  try {
+    return crypto.randomUUID();
+  } catch {
+    return `s_${Date.now()}_${Math.random().toString(16).slice(2)}`;
+  }
+}
+
+/* ------------------------------------------------------------
+   Helpers
+   ------------------------------------------------------------ */
+
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (character) => {
+    switch (character) {
+      case '&':
+        return '&amp;';
+      case '<':
+        return '&lt;';
+      case '>':
+        return '&gt;';
+      case '"':
+        return '&quot;';
+      default:
+        return '&#39;';
+    }
+  });
+}
+
+function toMs(value) {
+  if (!value) return 0;
+  if (typeof value === 'number') return value;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function fmtNum(value) {
+  const number = Number(value) || 0;
+  if (number >= 1_000_000) return `${(number / 1_000_000).toFixed(1)}M`;
+  if (number >= 1_000) return `${(number / 1_000).toFixed(1)}k`;
+  return String(number);
+}
+
+function fmtClock(value) {
+  const ms = toMs(value);
+  if (!ms) return '—';
+  return new Date(ms).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}
+
+function fmtLatency(ms) {
+  const value = Number(ms) || 0;
+  if (!value) return '—';
+  if (value < 1000) return `${value} ms`;
+  return `${(value / 1000).toFixed(1)} s`;
+}
+
+function timeAgo(value) {
+  const ms = toMs(value);
+  if (!ms) return 'never';
+  const diff = Date.now() - ms;
+  if (diff < 60_000) return 'just now';
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`;
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h ago`;
+  return `${Math.floor(diff / 86_400_000)}d ago`;
+}
+
+function fmtCooldown(ms) {
+  const minutes = Math.ceil((Number(ms) || 0) / 60_000);
+  if (minutes <= 0) return 'now';
+  if (minutes >= 1440) return `${Math.round(minutes / 1440)}d`;
+  if (minutes >= 60) {
+    const hours = Math.floor(minutes / 60);
+    const rest = minutes % 60;
+    return rest ? `${hours}h ${rest}m` : `${hours}h`;
+  }
+  return `${minutes}m`;
+}
+
+function fmtUptime(seconds) {
+  const total = Number(seconds) || 0;
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  if (minutes > 0) return `${minutes}m ${total % 60}s`;
+  return `${total}s`;
+}
+
+function truncateText(value, max) {
+  const text = String(value ?? '');
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+function initials(name) {
+  return (
+    String(name || '?')
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((word) => word[0].toUpperCase())
+      .join('') || '?'
+  );
+}
+
+function statusBadge(account) {
+  const map = {
+    healthy: ['ok', 'Healthy'],
+    cooldown: ['warn', 'Cooling'],
+    reauth: ['err', 'Re-auth'],
+    unverified: ['warn', 'Unverified'],
+    disabled: ['muted', 'Disabled'],
+  };
+  const [tone, label] = map[account.status] || map.disabled;
+  const suffix =
+    account.status === 'cooldown' && account.cooldownMs
+      ? ` · ${fmtCooldown(account.cooldownMs)}`
+      : '';
+  return `<span class="badge ${tone}"><i></i>${esc(label + suffix)}</span>`;
+}
+
+async function api(path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (options.body !== undefined) headers['content-type'] = 'application/json';
+  if (state.adminToken) headers['x-admin-token'] = state.adminToken;
+
+  const response = await fetch(path, {
+    method: options.method || 'GET',
+    headers,
+    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+  });
+
+  let payload = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+
+  if (response.status === 401 && payload?.error?.code === 'admin_auth') {
+    const token = window.prompt('This router is locked. Enter the ADMIN_TOKEN value:');
+    if (token && token.trim()) {
+      state.adminToken = token.trim();
+      localStorage.setItem('zr_admin_token', state.adminToken);
+      return api(path, options);
+    }
+  }
+
+  if (!response.ok) {
+    const error = new Error(
+      payload?.error?.message || `Request failed (${response.status})`,
+    );
+    error.code = payload?.error?.code;
+    throw error;
+  }
+  return payload;
+}
+
+function toast(message, tone = 'info') {
+  const host = $('#toasts');
+  if (!host) return;
+  const element = document.createElement('div');
+  element.className = `toast ${tone}`;
+  element.innerHTML = `<span class="toast-dot"></span><span>${esc(message)}</span>`;
+  host.appendChild(element);
+  setTimeout(() => {
+    element.classList.add('out');
+    setTimeout(() => element.remove(), 240);
+  }, 4200);
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('Copied to clipboard', 'success');
+  } catch {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    try {
+      document.execCommand('copy');
+      toast('Copied to clipboard', 'success');
+    } catch {
+      toast('Could not copy automatically', 'error');
+    }
+    area.remove();
+  }
+}
+
+function openModal(html, options = {}) {
+  const root = $('#modalRoot');
+  root.innerHTML = `<div class="modal-backdrop"><div class="modal ${options.wide ? 'wide' : ''}" role="dialog" aria-modal="true">${html}</div></div>`;
+  document.body.classList.add('modal-open');
+
+  const backdrop = $('.modal-backdrop', root);
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    root.innerHTML = '';
+    document.body.classList.remove('modal-open');
+    document.removeEventListener('keydown', onKey);
+    if (options.onClose) {
+      try {
+        options.onClose();
+      } catch {
+        // Ignore cleanup errors.
+      }
+    }
+  };
+  const onKey = (event) => {
+    if (event.key === 'Escape') close();
+  };
+
+  document.addEventListener('keydown', onKey);
+  backdrop.addEventListener('mousedown', (event) => {
+    if (event.target === backdrop) close();
+  });
+  $$('[data-close]', root).forEach((button) => {
+    button.addEventListener('click', close);
+  });
+
+  if (options.onMount) options.onMount({ root, close });
+  return close;
+}
+
+/* ------------------------------------------------------------
+   Data & routing
+   ------------------------------------------------------------ */
+
+async function refresh() {
+  if (state.refreshing) return;
+  state.refreshing = true;
+  try {
+    const data = await api('/api/state');
+    state.data = data;
+    if (
+      state.chat.model !== 'auto' &&
+      !data.models?.some(
+        (model) => model.id === state.chat.model || model.web === state.chat.model,
+      )
+    ) {
+      state.chat.model = 'auto';
+    }
+    const effortIds = new Set([
+      'auto',
+      ...(data.effortOptions || []).map((option) => option.id),
+    ]);
+    if (!effortIds.has(state.chat.effort)) {
+      state.chat.effort = 'auto';
+    }
+    renderSidebar();
+    renderEndpoint();
+    if (state.page !== 'playground' || !state.chat.busy) {
+      renderCurrentPage();
+    }
+  } catch (error) {
+    if (!state.data) renderFatal(error);
+    else toast(error.message, 'error');
+  } finally {
+    state.refreshing = false;
+  }
+}
+
+function renderSidebar() {
+  const data = state.data;
+  if (!data) return;
+  const total = data.accounts.length;
+  const healthy = data.accounts.filter((account) => account.status === 'healthy').length;
+  $('#sidebarStatusTitle').textContent = total
+    ? `${healthy}/${total} accounts ready`
+    : 'No accounts yet';
+  $('#sidebarStatusText').textContent = total
+    ? `${data.keys.length} API key${data.keys.length === 1 ? '' : 's'} · online`
+    : 'Add a session to get started';
+  $('#versionLabel').textContent = `v${data.server.version}`;
+}
+
+function renderEndpoint() {
+  if (state.data?.server?.baseUrl) {
+    $('#endpointText').textContent = state.data.server.baseUrl;
+  }
+}
+
+function renderFatal(error) {
+  const view = $('#view');
+  if (!view) return;
+  view.innerHTML = `
+    <div class="fatal card">
+      <h2>Cannot reach the router</h2>
+      <p>${esc(error.message)}</p>
+      <button class="btn primary" data-action="reload">Try again</button>
+    </div>`;
+}
+
+function navigate(page) {
+  if (!PAGES[page]) page = 'overview';
+  state.page = page;
+  $$('.nav-item').forEach((item) => {
+    item.classList.toggle('active', item.dataset.nav === page);
+  });
+  $('#pageTitle').textContent = PAGES[page].title;
+  $('#pageSubtitle').textContent = PAGES[page].subtitle;
+  if (location.hash !== `#${page}`) {
+    history.replaceState(null, '', `#${page}`);
+  }
+  renderCurrentPage(true);
+}
+
+function renderCurrentPage(force = false) {
+  if (!state.data) return;
+  if (!force) {
+    if (state.page === 'playground' && $('#pgMessages')) return;
+    if (
+      state.page === 'settings' &&
+      document.activeElement &&
+      document.activeElement.closest('#view')
+    ) {
+      return;
+    }
+  }
+
+  switch (state.page) {
+    case 'accounts':
+      renderAccounts();
+      break;
+    case 'keys':
+      renderKeys();
+      break;
+    case 'playground':
+      renderPlayground();
+      break;
+    case 'logs':
+      renderLogs();
+      break;
+    case 'settings':
+      renderSettings();
+      break;
+    default:
+      renderOverview();
+  }
+}
+
+/* ------------------------------------------------------------
+   Overview
+   ------------------------------------------------------------ */
+
+function curlSnippet() {
+  const base = state.data?.server?.baseUrl || 'http://localhost:9099/v1';
+  return [
+    `curl ${base}/chat/completions \\`,
+    '  -H "Authorization: Bearer sk-zr-YOUR_KEY" \\',
+    '  -H "Content-Type: application/json" \\',
+    '  -d \'{"model":"claude-sonnet-4-5","messages":[{"role":"user","content":"Hello from my router"}]}\'',
+  ].join('\n');
+}
+
+function statCard(options) {
+  return `
+    <div class="stat card">
+      <div class="stat-icon ${options.tone}">${options.icon}</div>
+      <div class="stat-body">
+        <span class="stat-label">${esc(options.label)}</span>
+        <strong class="stat-value">${options.value}${options.suffix || ''}</strong>
+        <span class="stat-foot">${esc(options.foot)}</span>
+      </div>
+    </div>`;
+}
+
+function hourlyBuckets(logs) {
+  const now = new Date();
+  now.setMinutes(0, 0, 0);
+  const buckets = [];
+  for (let index = 23; index >= 0; index -= 1) {
+    const at = new Date(now.getTime() - index * 3_600_000);
+    buckets.push({
+      at: at.getTime(),
+      label: at.toLocaleTimeString([], { hour: '2-digit' }),
+      count: 0,
+    });
+  }
+  const start = buckets[0].at;
+  for (const log of logs) {
+    const at = toMs(log.at);
+    const index = Math.floor((at - start) / 3_600_000);
+    if (index >= 0 && index < 24) buckets[index].count += 1;
+  }
+  return buckets;
+}
+
+function healthRow(account) {
+  return `
+    <div class="health-row">
+      <div class="identity">
+        <div class="avatar">${esc(initials(account.name))}</div>
+        <div>
+          <strong>${esc(account.name)}</strong>
+          <span>${esc(account.orgName || account.orgId || 'Organization pending')}</span>
+        </div>
+      </div>
+      ${statusBadge(account)}
+      <span class="health-when">${esc(timeAgo(account.stats.lastUsedAt))}</span>
+    </div>`;
+}
+
+const LIMIT_LABELS = {
+  '5h': '5-hour limit',
+  '7d': '7-day limit',
+  five_hour: '5-hour limit',
+  seven_day: '7-day limit',
+};
+
+function limitPercent(window) {
+  const utilization = Number(window?.utilization) || 0;
+  const percent = Math.max(0, Math.min(100, utilization * 100));
+  if (percent > 0 && percent < 1) return '<1%';
+  return `${percent >= 10 ? Math.round(percent) : percent.toFixed(1)}%`;
+}
+
+function limitTone(window) {
+  const percent = (Number(window?.utilization) || 0) * 100;
+  if (window?.status && window.status !== 'within_limit') return 'err';
+  if (percent >= 90) return 'err';
+  if (percent >= 70) return 'warn';
+  return 'ok';
+}
+
+function fmtResetAt(epochSeconds) {
+  const raw = Number(epochSeconds);
+  if (!raw) return 'reset unknown';
+  const ms = raw > 1e12 ? raw : raw * 1000;
+  const diff = ms - Date.now();
+  if (diff <= 0) return 'reset due';
+  const minutes = Math.floor(diff / 60_000);
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+  if (days > 0) return `resets in ${days}d ${hours % 24}h`;
+  if (hours > 0) return `resets in ${hours}h ${minutes % 60}m`;
+  return `resets in ${Math.max(1, minutes)}m`;
+}
+
+function cacheSummary(cache) {
+  if (!cache) return '';
+  const read =
+    cache.cache_read_input_tokens ??
+    cache.cached_tokens ??
+    cache.cache_read_tokens;
+  const write =
+    cache.cache_creation_input_tokens ?? cache.cache_write_tokens;
+
+  const parts = [];
+  if (read !== undefined && read !== null) parts.push(`read ${fmtNum(read)}`);
+  if (write !== undefined && write !== null) parts.push(`write ${fmtNum(write)}`);
+  return parts.length ? `Cache tokens · ${parts.join(' · ')}` : '';
+}
+
+function meterWidth(window) {
+  const percent = (Number(window?.utilization) || 0) * 100;
+  if (percent > 0 && percent < 1.5) return 1.5;
+  return Math.max(0, Math.min(100, percent));
+}
+
+function accountUsageHTML(account) {
+  const windows = account.usage?.windows || [];
+  const cache = cacheSummary(account.cache);
+
+  return `
+    <div class="usage-account">
+      <div class="usage-top">
+        <strong>${esc(account.name)}</strong>
+        <span class="pill subtle">${esc(
+          account.usage?.representativeClaim?.replace('_', ' ') ||
+            (account.usage ? account.usage.type || 'within limit' : 'no usage data'),
+        )}</span>
+      </div>
+      ${
+        windows.length
+          ? windows
+              .map(
+                (window) => `
+          <div class="usage-meter">
+            <div class="usage-meter-head">
+              <span>${esc(LIMIT_LABELS[window.key] || window.key)}</span>
+              <span>${esc(limitPercent(window))} · ${esc(fmtResetAt(window.resetsAt))}</span>
+            </div>
+            <div class="meter">
+              <span class="${limitTone(window)}" style="width:${meterWidth(window)}%"></span>
+            </div>
+          </div>`,
+              )
+              .join('')
+          : `<div class="usage-empty">Send one reply from this account to read its current Claude limits.</div>`
+      }
+      ${cache ? `<div class="usage-cache">${esc(cache)}</div>` : ''}
+    </div>`;
+}
+
+function logsTable(logs, emptyText = 'No requests yet.') {
+  if (!logs.length) {
+    return `<div class="small-empty">${esc(emptyText)}</div>`;
+  }
+  return `
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>Source</th>
+            <th>Account</th>
+            <th>Model</th>
+            <th>Latency</th>
+            <th>Status</th>
+            <th>Detail</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${logs
+            .map(
+              (log) => `
+            <tr>
+              <td class="mono muted">${esc(fmtClock(log.at))}</td>
+              <td><span class="pill subtle">${esc(log.source || 'api')}</span></td>
+              <td>${esc(log.account || '—')}</td>
+              <td class="mono small">${esc(log.model || '—')}${
+                log.effort ? `<span class="muted"> · ${esc(log.effort)}</span>` : ''
+              }${log.reused ? '<span class="muted"> · cached</span>' : ''}</td>
+              <td class="mono muted">${esc(fmtLatency(log.ms))}</td>
+              <td><span class="badge ${log.ok ? 'ok' : 'err'}"><i></i>${log.ok ? 'OK' : 'Error'}</span></td>
+              <td class="detail-cell" title="${esc(log.message || '')}">${esc(log.message || '')}</td>
+            </tr>`,
+            )
+            .join('')}
+        </tbody>
+      </table>
+    </div>`;
+}
+
+function renderOverview() {
+  const data = state.data;
+  const accounts = data.accounts;
+  const healthy = accounts.filter((account) => account.status === 'healthy').length;
+  const dayAgo = Date.now() - 86_400_000;
+  const recent = data.logs.filter((log) => toMs(log.at) >= dayAgo);
+  const successes = recent.filter((log) => log.ok).length;
+  const successRate = recent.length ? Math.round((successes / recent.length) * 100) : 100;
+  const avgMs = recent.length
+    ? Math.round(
+        recent.reduce((sum, log) => sum + (Number(log.ms) || 0), 0) / recent.length,
+      )
+    : 0;
+  const buckets = hourlyBuckets(data.logs);
+  const maxCount = Math.max(1, ...buckets.map((bucket) => bucket.count));
+  const curl = curlSnippet();
+
+  $('#view').innerHTML = `
+    <section class="hero card">
+      <div class="hero-glow"></div>
+      <div class="hero-content">
+        <span class="eyebrow"><span class="live-dot"></span> OpenAI-compatible gateway</span>
+        <h2>One endpoint.<br><span class="gradient-text">Your whole Claude pool.</span></h2>
+        <p>Connect free Claude accounts once, then point any OpenAI SDK at this router. Requests rotate automatically with failover, cooldowns and live logs.</p>
+        <div class="hero-actions">
+          <button class="btn primary" data-action="copy-base">Copy base URL</button>
+          <button class="btn ghost" data-goto="accounts">${accounts.length ? 'Manage accounts' : 'Connect your first account'}</button>
+        </div>
+        <div class="hero-meta">
+          <span><strong>${accounts.length}</strong> account${accounts.length === 1 ? '' : 's'}</span>
+          <span><strong>${data.keys.length}</strong> API key${data.keys.length === 1 ? '' : 's'}</span>
+          <span><strong>${esc(data.settings.strategy.replace('_', ' '))}</strong> strategy</span>
+        </div>
+      </div>
+      <div class="hero-code">
+        <div class="code-head"><span>Quick start</span><button class="code-copy" data-action="copy-curl">copy</button></div>
+        <pre><code>${esc(curl)}</code></pre>
+      </div>
+    </section>
+
+    <section class="stats-grid">
+      ${statCard({
+        label: 'Accounts ready',
+        value: String(healthy),
+        suffix: `<span class="stat-suffix">/${accounts.length}</span>`,
+        foot: accounts.length ? 'eligible for routing' : 'connect your first account',
+        icon: ICON.users,
+        tone: 'green',
+      })}
+      ${statCard({
+        label: 'Requests · 24h',
+        value: fmtNum(recent.length),
+        foot: `${fmtNum(data.stats.totalRequests)} all time`,
+        icon: ICON.bolt,
+        tone: 'amber',
+      })}
+      ${statCard({
+        label: 'Success rate',
+        value: `${successRate}%`,
+        foot: recent.length ? `${successes} of ${recent.length} attempts` : 'no traffic yet',
+        icon: ICON.check,
+        tone: 'blue',
+      })}
+      ${statCard({
+        label: 'Avg latency',
+        value: avgMs ? `${avgMs} ms` : '—',
+        foot: 'upstream response time',
+        icon: ICON.clock,
+        tone: 'violet',
+      })}
+    </section>
+
+    <div class="card usage-card" style="margin-top:18px">
+      <div class="card-head">
+        <div>
+          <h3>Plan limits</h3>
+          <p>Claude's 5-hour and weekly usage, updated after each reply.</p>
+        </div>
+        <button class="btn tiny ghost" data-goto="accounts">Account details</button>
+      </div>
+      <div class="usage-list">
+        ${
+          accounts.length
+            ? accounts.map(accountUsageHTML).join('')
+            : '<div class="small-empty">Add an account to see its limits.</div>'
+        }
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card chart-card">
+        <div class="card-head">
+          <div>
+            <h3>Traffic</h3>
+            <p>Routed attempts across the last 24 hours.</p>
+          </div>
+          <span class="pill subtle">${fmtNum(recent.length)} in 24h</span>
+        </div>
+        <div class="chart" role="img" aria-label="Requests per hour for the last 24 hours">
+          ${buckets
+            .map(
+              (bucket, index) => `
+            <div class="chart-col" data-zero="${bucket.count === 0}" title="${esc(bucket.label)} · ${bucket.count} request${bucket.count === 1 ? '' : 's'}">
+              <div class="chart-bar" style="height:${bucket.count === 0 ? 0 : Math.max(4, Math.round((bucket.count / maxCount) * 100))}%"></div>
+              <span class="chart-tick">${index % 6 === 0 ? esc(bucket.label) : ''}</span>
+            </div>`,
+            )
+            .join('')}
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h3>Account health</h3>
+            <p>Live status across your pool.</p>
+          </div>
+          <button class="btn tiny ghost" data-goto="accounts">Manage</button>
+        </div>
+        ${
+          accounts.length
+            ? `<div class="health-list">${accounts.slice(0, 6).map(healthRow).join('')}</div>`
+            : `<div class="empty" style="padding:38px 20px">
+                 <div class="empty-mark">${ICON.users}</div>
+                 <h3>No accounts connected</h3>
+                 <p>Add a Claude session to start routing requests.</p>
+                 <button class="btn primary" data-action="add-account">Connect account</button>
+               </div>`
+        }
+      </div>
+    </div>
+
+    <div class="card table-card" style="margin-top:18px">
+      <div class="card-head">
+        <div>
+          <h3>Recent requests</h3>
+          <p>Newest routed attempts across the pool.</p>
+        </div>
+        <button class="btn tiny ghost" data-goto="logs">View all</button>
+      </div>
+      ${logsTable(data.logs.slice(0, 8), 'No traffic yet. Send a test request from the playground.')}
+    </div>
+  `;
+}
+
+/* ------------------------------------------------------------
+   Accounts
+   ------------------------------------------------------------ */
+
+function accountsTable(accounts) {
+  return `
+    <div class="table-wrap">
+      <table class="table accounts-table">
+        <thead>
+          <tr>
+            <th>Account</th>
+            <th>Session</th>
+            <th>Status</th>
+            <th>Requests</th>
+            <th>Success</th>
+            <th>Last used</th>
+            <th class="right">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${accounts
+            .map((account) => {
+              const rate = account.stats.requests
+                ? Math.round((account.stats.success / account.stats.requests) * 100)
+                : 0;
+              return `
+              <tr>
+                <td>
+                  <div class="identity">
+                    <div class="avatar">${esc(initials(account.name))}</div>
+                    <div>
+                      <strong>${esc(account.name)}</strong>
+                      <span>${esc(account.orgName || account.orgId || 'Organization not resolved')}${
+                        account.models?.total
+                          ? ` · ${account.models.available}/${account.models.total} models`
+                          : ''
+                      }${account.cookies?.cloudflare ? ' · CF ready' : ' · CF missing'}</span>
+                      ${
+                        account.lastError
+                          ? `<span class="err-line" title="${esc(account.lastError)}">${esc(truncateText(account.lastError, 64))}</span>`
+                          : ''
+                      }
+                    </div>
+                  </div>
+                </td>
+                <td class="mono small muted">${esc(account.maskedKey)}</td>
+                <td>
+                  ${statusBadge(account)}
+                  <div class="mini-model">${account.model ? esc(account.model) : 'pool default'}</div>
+                </td>
+                <td class="mono">${fmtNum(account.stats.requests)}</td>
+                <td class="mono">${rate}%</td>
+                <td class="muted">${esc(timeAgo(account.stats.lastUsedAt))}</td>
+                <td>
+                  <div class="actions">
+                    <button class="btn tiny ghost" data-action="test-account" data-id="${esc(account.id)}" title="Verify the session and refresh Claude Cloudflare cookies">Test</button>
+                    <button class="switch" data-action="toggle-account" data-id="${esc(account.id)}" title="${account.enabled ? 'Disable account' : 'Enable account'}" aria-label="${account.enabled ? 'Disable account' : 'Enable account'}">
+                      <span class="${account.enabled ? 'on' : ''}"></span>
+                    </button>
+                    <button class="icon-btn danger" data-action="delete-account" data-id="${esc(account.id)}" title="Remove account" aria-label="Remove account">${ICON.trash}</button>
+                  </div>
+                </td>
+              </tr>`;
+            })
+            .join('')}
+        </tbody>
+      </table>
+    </div>`;
+}
+
+function emptyAccounts() {
+  return `
+    <div class="empty">
+      <div class="empty-mark">${ICON.users}</div>
+      <h3>Connect your first Claude account</h3>
+      <p>Add the <code>sessionKey</code> cookie from a free claude.ai account. The router will rotate it behind one API.</p>
+      <button class="btn primary" data-action="add-account">Add account</button>
+    </div>`;
+}
+
+function renderAccounts() {
+  const data = state.data;
+  const healthy = data.accounts.filter((account) => account.status === 'healthy').length;
+  const cooling = data.accounts.filter(
+    (account) =>
+      account.status === 'cooldown' ||
+      account.status === 'reauth' ||
+      account.status === 'unverified',
+  ).length;
+  const disabled = data.accounts.filter((account) => account.status === 'disabled').length;
+  const totalRequests = data.accounts.reduce(
+    (sum, account) => sum + account.stats.requests,
+    0,
+  );
+
+  $('#view').innerHTML = `
+    <div class="page-head">
+      <div>
+        <h2>Connected accounts <span class="count-chip">${data.accounts.length}</span></h2>
+        <p>Free Claude web sessions rotate behind one OpenAI-compatible API.</p>
+      </div>
+      <div class="head-actions">
+        <button class="btn ghost" data-action="browser-login">Browser login</button>
+        <button class="btn primary" data-action="add-account">${ICON.plus} Add account</button>
+      </div>
+    </div>
+
+    <div class="card table-card">
+      ${data.accounts.length ? accountsTable(data.accounts) : emptyAccounts()}
+    </div>
+
+    <div class="card usage-card" style="margin-top:18px">
+      <div class="card-head">
+        <div>
+          <h3>Plan usage</h3>
+          <p>Claude reports these windows after each reply. Free accounts use a 5-hour and a 7-day window.</p>
+        </div>
+        <span class="pill subtle">live</span>
+      </div>
+      <div class="usage-list">
+        ${
+          data.accounts.length
+            ? data.accounts.map(accountUsageHTML).join('')
+            : '<div class="small-empty">No accounts connected.</div>'
+        }
+      </div>
+    </div>
+
+    <div class="grid-2 align-start">
+      <div class="card info-card">
+        <div class="card-head">
+          <div>
+            <h3>How to get a session key</h3>
+            <p>About 30 seconds per account.</p>
+          </div>
+        </div>
+        <ol class="steps">
+          <li><span>1</span><div>Open <strong>claude.ai</strong> in your browser and sign in with the free account you want to pool.</div></li>
+          <li><span>2</span><div>Open DevTools (<strong>F12</strong>) → <strong>Application</strong> → <strong>Cookies</strong> → <strong>https://claude.ai</strong>.</div></li>
+          <li><span>3</span><div>Copy the value of the cookie named <code>sessionKey</code>. It starts with <code>sk-ant-sid01-</code>.</div></li>
+          <li><span>4</span><div>Paste it into <strong>Add account</strong>. The router verifies the session and detects the organization.</div></li>
+        </ol>
+        <div class="callout warn">
+          These are unofficial web sessions. Use accounts you own. Anthropic may rate-limit, expire sessions, or flag automation at any time.
+        </div>
+      </div>
+
+      <div class="card info-card">
+        <div class="card-head">
+          <div>
+            <h3>Pool status</h3>
+            <p>Distribution snapshot.</p>
+          </div>
+        </div>
+        <div class="mini-stats">
+          <div><span>Healthy</span><strong style="color:var(--green)">${healthy}</strong></div>
+          <div><span>Needs attention</span><strong style="color:var(--amber)">${cooling}</strong></div>
+          <div><span>Disabled</span><strong>${disabled}</strong></div>
+          <div><span>Total attempts</span><strong>${fmtNum(totalRequests)}</strong></div>
+        </div>
+        <div class="callout warn" style="border-color:var(--line-soft);background:rgba(255,255,255,.02);color:var(--text-3)">
+          Round-robin prefers the least recently used account and skips any that are busy or cooling down.
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function openAddAccount() {
+  openModal(
+    `
+    <div class="modal-head">
+      <div>
+        <h2>Add Claude account</h2>
+        <p>Sign in with the browser, or paste a sessionKey cookie.</p>
+      </div>
+      <button class="icon-btn" data-close aria-label="Close">✕</button>
+    </div>
+    <div class="login-alt">
+      <div>
+        <strong>One-click browser login</strong>
+        <span>Open a temporary Chrome window, sign in to Claude, and the session is captured automatically.</span>
+      </div>
+      <button type="button" class="btn primary" id="browserLoginBtn">Open login window</button>
+    </div>
+    <div class="or-divider"><span>or paste a sessionKey</span></div>
+    <form class="form" id="addAccountForm">
+      <label class="field">
+        <span>Account label</span>
+        <input name="name" placeholder="Claude account 1" maxlength="60" autocomplete="off">
+      </label>
+      <label class="field">
+        <span>sessionKey cookie</span>
+        <textarea name="sessionKey" rows="4" placeholder="sk-ant-sid01-…  (one per line to add several accounts)" required spellcheck="false"></textarea>
+        <small>DevTools → Application → Cookies → claude.ai → <code>sessionKey</code>. Paste one key per line to add multiple accounts at once. Values are stored only in <code>data/db.json</code> on this machine.</small>
+      </label>
+      <details class="advanced">
+        <summary>Advanced options</summary>
+        <label class="field">
+          <span>Organization ID (optional)</span>
+          <input name="orgId" placeholder="Auto-detected from the session" spellcheck="false" autocomplete="off">
+        </label>
+        <label class="checkline" style="padding:0">
+          <input type="checkbox" name="skipVerify">
+          Save even if the session check fails
+        </label>
+      </details>
+      <div class="form-error hidden" id="accountError"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" data-close>Cancel</button>
+        <button type="submit" class="btn primary" id="addAccountSubmit">Connect account</button>
+      </div>
+    </form>
+  `,
+    {
+      onMount({ root, close }) {
+        const form = $('#addAccountForm', root);
+        $('#browserLoginBtn', root).addEventListener('click', () => {
+          const name = $('#addAccountForm [name="name"]', root)?.value || '';
+          close();
+          startBrowserLoginFlow(name);
+        });
+        form.addEventListener('submit', async (event) => {
+          event.preventDefault();
+          const submit = $('#addAccountSubmit', root);
+          const errorBox = $('#accountError', root);
+          const formData = new FormData(form);
+          const keys = String(formData.get('sessionKey') || '')
+            .split(/\r?\n/)
+            .map((line) => line.trim())
+            .filter(Boolean);
+          const nameBase = String(formData.get('name') || '').trim();
+          const orgId = formData.get('orgId') || undefined;
+          const skipVerify = formData.get('skipVerify') === 'on';
+
+          if (keys.length === 0) {
+            errorBox.textContent = 'Paste at least one sessionKey cookie.';
+            errorBox.classList.remove('hidden');
+            return;
+          }
+
+          errorBox.classList.add('hidden');
+          submit.disabled = true;
+          const original = submit.textContent;
+          const added = [];
+          const failed = [];
+
+          for (let index = 0; index < keys.length; index += 1) {
+            submit.textContent =
+              keys.length > 1
+                ? `Verifying ${index + 1}/${keys.length}…`
+                : 'Verifying session…';
+            const name =
+              keys.length > 1
+                ? `${nameBase || 'Claude account'} ${index + 1}`
+                : nameBase;
+
+            try {
+              const result = await api('/api/accounts', {
+                method: 'POST',
+                body: {
+                  name,
+                  sessionKey: keys[index],
+                  orgId: keys.length === 1 ? orgId : undefined,
+                  skipVerify,
+                },
+              });
+              added.push(result);
+            } catch (error) {
+              failed.push({ index: index + 1, message: error.message });
+            }
+          }
+
+          if (added.length === 0) {
+            errorBox.textContent = failed
+              .slice(0, 3)
+              .map((failure) => `Key ${failure.index}: ${failure.message}`)
+              .join('\n');
+            errorBox.classList.remove('hidden');
+            submit.disabled = false;
+            submit.textContent = original;
+            return;
+          }
+
+          close();
+          const warned = added.some((result) => result.warning);
+          toast(
+            `${added.length} account${added.length === 1 ? '' : 's'} connected${
+              failed.length ? ` · ${failed.length} failed` : ''
+            }`,
+            failed.length || warned ? 'warn' : 'success',
+          );
+          if (failed.length) {
+            toast(`Key ${failed[0].index}: ${failed[0].message}`, 'warn');
+          } else if (warned) {
+            toast('One or more sessions were saved without verification', 'warn');
+          }
+          await refresh();
+        });
+      },
+    },
+  );
+}
+
+function startBrowserLoginFlow(prefillName = '') {
+  let loginId = null;
+  let poller = null;
+  let finished = false;
+  let closed = false;
+
+  openModal(
+    `
+    <div class="modal-head">
+      <div>
+        <h2>Browser login</h2>
+        <p>Temporary browser window · session captured automatically</p>
+      </div>
+      <button class="icon-btn" data-close aria-label="Close">✕</button>
+    </div>
+    <div class="login-panel" id="loginPanel" data-state="waiting">
+      <div class="login-icon" id="loginIcon"><span class="login-spinner"></span></div>
+      <h3 id="loginTitle">Opening a Claude login window…</h3>
+      <p id="loginText">Starting a temporary browser session. This takes a few seconds.</p>
+      <div class="login-note" id="loginNote">Keep the Claude window open until this panel says connected.</div>
+    </div>
+    <div class="login-steps">
+      <span>1 · Sign in to Claude</span>
+      <span>2 · Session verified</span>
+      <span>3 · Added to pool</span>
+    </div>
+    <div class="modal-actions">
+      <button class="btn ghost" id="loginCancelBtn">Cancel</button>
+    </div>
+  `,
+    {
+      onClose() {
+        closed = true;
+        if (poller) {
+          clearInterval(poller);
+          poller = null;
+        }
+        if (loginId && !finished) {
+          api(`/api/login/browser/${encodeURIComponent(loginId)}`, {
+            method: 'DELETE',
+          }).catch(() => {});
+        }
+      },
+      onMount({ root, close }) {
+        const panel = $('#loginPanel', root);
+        const iconHost = $('#loginIcon', root);
+        const title = $('#loginTitle', root);
+        const text = $('#loginText', root);
+        const note = $('#loginNote', root);
+        const cancelButton = $('#loginCancelBtn', root);
+
+        function setState(kind, heading, body, footnote) {
+          panel.dataset.state = kind;
+          iconHost.innerHTML =
+            kind === 'ready'
+              ? ICON.check
+              : kind === 'error'
+                ? '<span class="login-warn">!</span>'
+                : '<span class="login-spinner"></span>';
+          title.textContent = heading;
+          text.textContent = body;
+          if (footnote !== undefined) note.textContent = footnote;
+        }
+
+        cancelButton.addEventListener('click', () => close());
+
+        async function poll() {
+          if (!loginId || finished) return;
+          try {
+            const result = await api(
+              `/api/login/browser/${encodeURIComponent(loginId)}`,
+            );
+            if (closed) return;
+            const login = result.login;
+
+            if (login.status === 'validating') {
+              setState(
+                'waiting',
+                'Session found — verifying…',
+                'Checking the Claude session and organization…',
+                'This usually takes a few seconds.',
+              );
+            } else if (login.status === 'ready') {
+              finished = true;
+              if (poller) {
+                clearInterval(poller);
+                poller = null;
+              }
+              const label = login.account?.name || 'Claude account';
+              setState(
+                'ready',
+                'Account connected',
+                `${label} is now part of your pool.`,
+                'Closing this window in a moment…',
+              );
+              cancelButton.textContent = 'Done';
+              toast('Account connected via browser login', 'success');
+              setTimeout(() => {
+                close();
+                refresh();
+              }, 1500);
+            } else if (login.status === 'error') {
+              finished = true;
+              if (poller) {
+                clearInterval(poller);
+                poller = null;
+              }
+              setState(
+                'error',
+                'Login failed',
+                login.error || 'The session could not be verified.',
+                'The temporary browser window was closed. Try again or paste a sessionKey manually.',
+              );
+              cancelButton.textContent = 'Close';
+            } else if (login.status === 'cancelled') {
+              finished = true;
+              if (poller) {
+                clearInterval(poller);
+                poller = null;
+              }
+            }
+          } catch {
+            // Transient polling error; retry on the next tick.
+          }
+        }
+
+        (async () => {
+          try {
+            const result = await api('/api/login/browser', {
+              method: 'POST',
+              body: { name: prefillName },
+            });
+            loginId = result.login.id;
+
+            if (closed) {
+              api(`/api/login/browser/${encodeURIComponent(loginId)}`, {
+                method: 'DELETE',
+              }).catch(() => {});
+              return;
+            }
+
+            setState(
+              'waiting',
+              `Waiting for ${result.login.browser || 'Chrome'} sign-in…`,
+              'Sign in to claude.ai in the window that just opened. Keep it open — this panel detects the session automatically.',
+              'A fresh temporary Chrome profile is used, so you can add several accounts one after another.',
+            );
+            poll();
+            poller = setInterval(poll, 1500);
+          } catch (error) {
+            setState(
+              'error',
+              'Could not open the login window',
+              error.message,
+              'Install Chrome/Edge, set BROWSER_PATH, or paste a sessionKey manually.',
+            );
+            cancelButton.textContent = 'Close';
+          }
+        })();
+      },
+    },
+  );
+}
+
+/* ------------------------------------------------------------
+   API keys
+   ------------------------------------------------------------ */
+
+function keysTable(keys) {
+  return `
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Key</th>
+            <th>Requests</th>
+            <th>Last used</th>
+            <th>Created</th>
+            <th class="right">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${keys
+            .map(
+              (key) => `
+            <tr>
+              <td><strong>${esc(key.name)}</strong></td>
+              <td class="mono small">${esc(key.prefix)}</td>
+              <td class="mono">${fmtNum(key.requests)}</td>
+              <td class="muted">${esc(timeAgo(key.lastUsedAt))}</td>
+              <td class="muted">${esc(timeAgo(key.createdAt))}</td>
+              <td>
+                <div class="actions">
+                  <button class="icon-btn danger" data-action="delete-key" data-id="${esc(key.id)}" title="Revoke key" aria-label="Revoke key">${ICON.trash}</button>
+                </div>
+              </td>
+            </tr>`,
+            )
+            .join('')}
+        </tbody>
+      </table>
+    </div>`;
+}
+
+function renderKeys() {
+  const data = state.data;
+  const base = data.server.baseUrl;
+
+  $('#view').innerHTML = `
+    <div class="page-head">
+      <div>
+        <h2>API keys <span class="count-chip">${data.keys.length}</span></h2>
+        <p>${data.keys.length ? 'Clients must send a valid bearer token.' : 'No keys yet — the local endpoint is currently open.'}</p>
+      </div>
+      <button class="btn primary" data-action="create-key">${ICON.plus} Create key</button>
+    </div>
+
+    <div class="card endpoint-card">
+      <div class="endpoint-left">
+        <span class="eyebrow"><span class="live-dot"></span> OpenAI base URL</span>
+        <div class="endpoint-url mono">${esc(base)}</div>
+        <p>Use this as <code>baseURL</code> in any OpenAI SDK, then pass a key below.</p>
+      </div>
+      <button class="btn ghost" data-action="copy-base">${ICON.copy} Copy</button>
+    </div>
+
+    <div class="card table-card">
+      ${
+        data.keys.length
+          ? keysTable(data.keys)
+          : `<div class="empty" style="padding:44px 24px">
+              <div class="empty-mark">${ICON.key}</div>
+              <h3>No API keys yet</h3>
+              <p>The <code>/v1</code> endpoint is open while zero keys exist. Create a key before exposing this router to other machines.</p>
+              <button class="btn primary" data-action="create-key">Create first key</button>
+            </div>`
+      }
+    </div>
+
+    <div class="grid-2">
+      <div class="card snippet-card">
+        <div class="card-head">
+          <div><h3>JavaScript SDK</h3><p>Works with the official OpenAI package.</p></div>
+        </div>
+        <pre>import OpenAI from "openai";
+
+const client = new OpenAI({
+  baseURL: "${esc(base)}",
+  apiKey: "sk-zr-YOUR_KEY",
+});
+
+const reply = await client.chat.completions.create({
+  model: "claude-sonnet-4-5",
+  messages: [{ role: "user", content: "Hello!" }],
+});</pre>
+      </div>
+      <div class="card snippet-card">
+        <div class="card-head">
+          <div><h3>Python SDK</h3><p>Point openai-python at the router.</p></div>
+        </div>
+        <pre>from openai import OpenAI
+
+client = OpenAI(
+    base_url="${esc(base)}",
+    api_key="sk-zr-YOUR_KEY",
+)
+
+reply = client.chat.completions.create(
+    model="claude-sonnet-4-5",
+    messages=[{"role": "user", "content": "Hello!"}],
+)
+print(reply.choices[0].message.content)</pre>
+      </div>
+    </div>
+  `;
+}
+
+function openCreateKey() {
+  openModal(
+    `
+    <div class="modal-head">
+      <div>
+        <h2>Create API key</h2>
+        <p>Give the key a name so you remember which client uses it.</p>
+      </div>
+      <button class="icon-btn" data-close aria-label="Close">✕</button>
+    </div>
+    <form class="form" id="createKeyForm">
+      <label class="field">
+        <span>Key name</span>
+        <input name="name" placeholder="My laptop / app" maxlength="60" autocomplete="off" required>
+      </label>
+      <div class="form-error hidden" id="keyError"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" data-close>Cancel</button>
+        <button type="submit" class="btn primary">Create key</button>
+      </div>
+    </form>
+  `,
+    {
+      onMount({ root, close }) {
+        const form = $('#createKeyForm', root);
+        form.addEventListener('submit', async (event) => {
+          event.preventDefault();
+          const formData = new FormData(form);
+          const errorBox = $('#keyError', root);
+          const submit = form.querySelector('button[type="submit"]');
+          errorBox.classList.add('hidden');
+          submit.disabled = true;
+
+          try {
+            const result = await api('/api/keys', {
+              method: 'POST',
+              body: { name: formData.get('name') },
+            });
+            const modal = $('.modal', root);
+            modal.innerHTML = `
+              <div class="modal-head">
+                <div>
+                  <h2>API key created</h2>
+                  <p>Copy it now — the full key is shown only once.</p>
+                </div>
+                <button class="icon-btn" data-close-x aria-label="Close">✕</button>
+              </div>
+              <div class="secret-box">
+                <code>${esc(result.secret)}</code>
+                <button class="btn tiny ghost" id="copySecret">${ICON.copy} Copy</button>
+              </div>
+              <div class="modal-actions">
+                <button class="btn primary" data-close-x>Done</button>
+              </div>`;
+            $$('[data-close-x]', modal).forEach((button) => {
+              button.addEventListener('click', close);
+            });
+            $('#copySecret', modal).addEventListener('click', () => {
+              copyText(result.secret);
+            });
+            toast('API key created', 'success');
+            await refresh();
+          } catch (error) {
+            errorBox.textContent = error.message;
+            errorBox.classList.remove('hidden');
+            submit.disabled = false;
+          }
+        });
+      },
+    },
+  );
+}
+
+/* ------------------------------------------------------------
+   Playground
+   ------------------------------------------------------------ */
+
+let chatRenderTimer = null;
+
+function scheduleChatRender(force = false) {
+  if (force) {
+    renderChatMessages();
+    return;
+  }
+  if (chatRenderTimer) return;
+  chatRenderTimer = setTimeout(() => {
+    chatRenderTimer = null;
+    renderChatMessages();
+  }, 60);
+}
+
+function bubbleHTML(message, index) {
+  if (message.role === 'user') {
+    return `
+      <div class="msg user">
+        <div class="msg-meta">You</div>
+        <div class="bubble">${esc(message.content)}</div>
+      </div>`;
+  }
+
+  const streaming = state.chat.busy && index === state.chat.messages.length - 1;
+  const metaBits = [];
+  if (message.account) metaBits.push(`<span class="via">via ${esc(message.account)}</span>`);
+  if (message.model) metaBits.push(`<span class="via">${esc(message.model)}</span>`);
+  if (message.effort) metaBits.push(`<span class="via">${esc(message.effort)} effort</span>`);
+  if (message.reused) metaBits.push('<span class="via">cached chat</span>');
+
+  const body = message.content
+    ? esc(message.content)
+    : streaming
+      ? '<span class="typing"><i></i><i></i><i></i></span>'
+      : '';
+
+  return `
+    <div class="msg assistant">
+      <div class="msg-meta">Claude ${metaBits.join('')}</div>
+      <div class="bubble ${message.error ? 'error' : ''}">${body}</div>
+    </div>`;
+}
+
+function renderChatMessages() {
+  const wrap = $('#pgMessages');
+  if (!wrap) return;
+
+  if (state.chat.messages.length === 0) {
+    wrap.innerHTML = `
+      <div class="pg-empty">
+        <div class="pg-empty-mark">${ICON.chat}</div>
+        <h3>Chat with your pool</h3>
+        <p>Each message is routed to the next healthy Claude account. Watch the badge under the reply to see who answered.</p>
+        <div class="suggestions">
+          <button class="chip" data-suggestion="Explain round-robin routing in one sentence.">Explain round-robin</button>
+          <button class="chip" data-suggestion="Write a tiny JavaScript debounce function with a comment.">Write a debounce helper</button>
+          <button class="chip" data-suggestion="Give me three practical uses for an OpenAI-compatible gateway.">Gateway ideas</button>
+        </div>
+      </div>`;
+    return;
+  }
+
+  wrap.innerHTML = state.chat.messages.map(bubbleHTML).join('');
+  wrap.scrollTop = wrap.scrollHeight;
+}
+
+function autoResize(element) {
+  if (!element) return;
+  element.style.height = 'auto';
+  element.style.height = `${Math.min(element.scrollHeight, 160)}px`;
+}
+
+function updateSendState() {
+  const button = $('#pgSend');
+  if (!button) return;
+  button.disabled = state.chat.busy;
+  button.textContent = state.chat.busy ? 'Streaming…' : 'Send';
+}
+
+function parseClientEvent(block) {
+  const dataLines = [];
+  for (const line of block.split('\n')) {
+    if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
+  }
+  if (dataLines.length === 0) return null;
+  const raw = dataLines.join('\n');
+  if (raw === '[DONE]') return { type: 'done' };
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+async function sendChat() {
+  if (state.chat.busy) return;
+  const input = $('#pgInput');
+  if (!input) return;
+  const text = input.value.trim();
+  if (!text) return;
+
+  const history = state.chat.messages
+    .filter((message) => message.content)
+    .map((message) => ({ role: message.role, content: message.content }));
+  history.push({ role: 'user', content: text });
+
+  state.chat.busy = true;
+  state.chat.messages.push({ role: 'user', content: text });
+  const assistant = {
+    role: 'assistant',
+    content: '',
+    account: null,
+    model: null,
+    effort: null,
+    reused: false,
+    error: false,
+  };
+  state.chat.messages.push(assistant);
+
+  input.value = '';
+  autoResize(input);
+  renderChatMessages();
+  updateSendState();
+
+  const route = $('#pgRoute');
+  if (route) route.textContent = 'Choosing the next healthy account…';
+
+  try {
+    const response = await fetch('/api/playground', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        ...(state.adminToken ? { 'x-admin-token': state.adminToken } : {}),
+      },
+      body: JSON.stringify({
+        messages: history,
+        model: state.chat.model,
+        effort: state.chat.effort,
+        sessionId: state.chat.sessionId,
+        system: state.chat.system,
+      }),
+    });
+
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null);
+      throw new Error(payload?.error?.message || `Request failed (${response.status})`);
+    }
+    if (!response.body) throw new Error('The router returned no stream.');
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+
+      let index;
+      while ((index = buffer.indexOf('\n\n')) !== -1) {
+        const block = buffer.slice(0, index);
+        buffer = buffer.slice(index + 2);
+        const event = parseClientEvent(block);
+        if (!event) continue;
+
+        if (event.type === 'meta') {
+          assistant.account = event.account || null;
+          assistant.model = event.model || null;
+          assistant.effort = event.effort || null;
+          assistant.reused = Boolean(event.reused);
+          if (route) {
+            route.textContent = `Streaming via ${event.account || 'the pool'}${
+              event.model ? ` · ${event.model}` : ''
+            }${event.effort ? ` · ${event.effort} effort` : ''}`;
+          }
+          scheduleChatRender(true);
+        } else if (event.type === 'delta') {
+          assistant.content += event.text || '';
+          scheduleChatRender();
+        } else if (event.type === 'error') {
+          throw new Error(event.message || 'Upstream error');
+        }
+      }
+    }
+
+    if (!assistant.content) {
+      assistant.content = 'Claude returned an empty response.';
+      assistant.error = true;
+    }
+    if (route) route.textContent = 'Ready · requests rotate across your pool';
+  } catch (error) {
+    assistant.error = true;
+    assistant.content = assistant.content
+      ? `${assistant.content}\n\n[stream error] ${error.message}`
+      : error.message || 'Request failed.';
+    if (route) route.textContent = 'Error — check the Logs page';
+    toast(error.message || 'Playground request failed', 'error');
+  } finally {
+    state.chat.busy = false;
+    renderChatMessages();
+    updateSendState();
+    const nextInput = $('#pgInput');
+    if (nextInput) nextInput.focus();
+  }
+}
+
+function catalogModels() {
+  const models = state.data?.models || [];
+  const available = models.filter(
+    (model) => model.availableOn === undefined || model.availableOn > 0,
+  );
+  return available.length ? available : models;
+}
+
+function catalogEfforts() {
+  const map = new Map();
+  for (const option of state.data?.effortOptions || []) {
+    map.set(option.id, option);
+  }
+  for (const model of catalogModels()) {
+    for (const option of model.efforts || []) {
+      if (!map.has(option.id)) map.set(option.id, option);
+    }
+  }
+  if (map.size === 0) {
+    for (const option of [
+      { id: 'low', name: 'Low' },
+      { id: 'medium', name: 'Medium' },
+      { id: 'high', name: 'High' },
+      { id: 'xhigh', name: 'Extra' },
+      { id: 'max', name: 'Max' },
+    ]) {
+      map.set(option.id, option);
+    }
+  }
+  return [...map.values()];
+}
+
+function effortOptionsForModel(modelId) {
+  if (!modelId || modelId === 'auto') return catalogEfforts();
+  const model = catalogModels().find(
+    (entry) => entry.id === modelId || entry.web === modelId,
+  );
+  return model?.efforts?.length ? model.efforts : catalogEfforts();
+}
+
+function modelOptionsHTML(selected) {
+  const models = catalogModels();
+  const extra =
+    selected &&
+    selected !== 'auto' &&
+    !models.some((model) => model.id === selected || model.web === selected)
+      ? [{ id: selected, name: selected }]
+      : [];
+
+  return [
+    `<option value="auto" ${selected === 'auto' ? 'selected' : ''}>Auto · account default</option>`,
+    ...[...models, ...extra].map(
+      (model) =>
+        `<option value="${esc(model.id)}" ${
+          selected === model.id || selected === model.web ? 'selected' : ''
+        }>${esc(model.name || model.label || model.id)}</option>`,
+    ),
+  ].join('');
+}
+
+function effortOptionsHTML(selected, modelId) {
+  const options = effortOptionsForModel(modelId);
+  const extra =
+    selected &&
+    selected !== 'auto' &&
+    !options.some((option) => option.id === selected)
+      ? [{ id: selected, name: selected }]
+      : [];
+
+  return [
+    `<option value="auto" ${selected === 'auto' ? 'selected' : ''}>Auto · model default</option>`,
+    ...[...options, ...extra].map(
+      (option) =>
+        `<option value="${esc(option.id)}" ${selected === option.id ? 'selected' : ''}>${esc(option.name)}</option>`,
+    ),
+  ].join('');
+}
+
+function renderPlayground() {
+  const data = state.data;
+  const options = modelOptionsHTML(state.chat.model);
+  const effortOptions = effortOptionsHTML(state.chat.effort, state.chat.model);
+
+  $('#view').innerHTML = `
+    ${
+      data.accounts.length === 0
+        ? `<div class="card banner warn">
+             <span class="live-dot" style="margin-top:1px;background:var(--amber);box-shadow:0 0 0 3px rgba(255,176,31,.12)"></span>
+             <span>No Claude accounts connected yet. Add one to route playground messages.</span>
+             <button class="btn tiny ghost" data-goto="accounts">Connect account</button>
+           </div>`
+        : ''
+    }
+    <div class="card playground">
+      <div class="pg-toolbar">
+        <label class="inline-field">
+          <span>Model</span>
+          <select id="pgModel">${options}</select>
+        </label>
+        <label class="inline-field">
+          <span>Effort</span>
+          <select id="pgEffort">${effortOptions}</select>
+        </label>
+        <button class="btn tiny ghost" id="pgSystemToggle" type="button">${state.chat.showSystem ? 'Hide system prompt' : 'System prompt'}</button>
+        <span class="toolbar-spacer"></span>
+        <button class="btn tiny ghost" data-action="clear-chat" type="button">Clear chat</button>
+      </div>
+      <div id="pgSystemWrap" class="pg-system ${state.chat.showSystem ? '' : 'hidden'}">
+        <textarea id="pgSystem" rows="3" placeholder="Optional system instructions…">${esc(state.chat.system)}</textarea>
+      </div>
+      <div id="pgMessages" class="pg-messages"></div>
+      <form id="pgForm" class="pg-composer">
+        <textarea id="pgInput" rows="1" placeholder="Ask anything — Enter to send, Shift+Enter for a new line"></textarea>
+        <button class="btn primary send-btn" type="submit" id="pgSend" ${state.chat.busy ? 'disabled' : ''}>${state.chat.busy ? 'Streaming…' : 'Send'}</button>
+      </form>
+      <div class="pg-foot">
+        <span class="live-dot small"></span>
+        <span id="pgRoute">${state.chat.busy ? 'Streaming…' : 'Ready · requests rotate across your pool'}</span>
+      </div>
+    </div>
+  `;
+
+  const input = $('#pgInput');
+  const form = $('#pgForm');
+  const modelSelect = $('#pgModel');
+  const effortSelect = $('#pgEffort');
+
+  modelSelect.addEventListener('change', () => {
+    state.chat.model = modelSelect.value;
+    localStorage.setItem('zr_pg_model', state.chat.model);
+    const allowed = effortOptionsForModel(state.chat.model);
+    if (
+      state.chat.effort !== 'auto' &&
+      !allowed.some((option) => option.id === state.chat.effort)
+    ) {
+      state.chat.effort = 'auto';
+      localStorage.setItem('zr_pg_effort', state.chat.effort);
+    }
+    effortSelect.innerHTML = effortOptionsHTML(state.chat.effort, state.chat.model);
+  });
+
+  effortSelect.addEventListener('change', () => {
+    state.chat.effort = effortSelect.value;
+    localStorage.setItem('zr_pg_effort', state.chat.effort);
+  });
+
+  $('#pgSystemToggle').addEventListener('click', () => {
+    state.chat.showSystem = !state.chat.showSystem;
+    renderPlayground();
+  });
+
+  $('#pgSystem').addEventListener('input', (event) => {
+    state.chat.system = event.target.value;
+    localStorage.setItem('zr_pg_system', state.chat.system);
+  });
+
+  input.addEventListener('input', () => autoResize(input));
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      form.requestSubmit();
+    }
+  });
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    sendChat();
+  });
+
+  renderChatMessages();
+  updateSendState();
+}
+
+/* ------------------------------------------------------------
+   Logs & settings
+   ------------------------------------------------------------ */
+
+function renderLogs() {
+  const data = state.data;
+  const logs = state.errorsOnly
+    ? data.logs.filter((log) => !log.ok)
+    : data.logs;
+
+  $('#view').innerHTML = `
+    <div class="page-head">
+      <div>
+        <h2>Request logs</h2>
+        <p>Latest ${data.logs.length} routed attempts, newest first.</p>
+      </div>
+      <div class="head-actions">
+        <button class="btn tiny ${state.errorsOnly ? 'primary' : 'ghost'}" data-action="toggle-errors">Errors only</button>
+        <button class="btn tiny ghost" data-action="clear-logs">Clear</button>
+      </div>
+    </div>
+    <div class="card table-card">
+      ${logsTable(
+        logs,
+        state.errorsOnly
+          ? 'No errors recorded. Nice.'
+          : 'No requests yet. Run a chat completion to see traffic here.',
+      )}
+    </div>
+  `;
+}
+
+function modelSelectOptions(selected) {
+  return modelOptionsHTML(selected);
+}
+
+function settingsEffortOptions(selected) {
+  const options = catalogEfforts();
+  return [
+    `<option value="auto" ${selected === 'auto' ? 'selected' : ''}>Auto · follow each model</option>`,
+    ...options.map(
+      (option) =>
+        `<option value="${esc(option.id)}" ${selected === option.id ? 'selected' : ''}>${esc(option.name)}</option>`,
+    ),
+  ].join('');
+}
+
+function renderSettings() {
+  const data = state.data;
+  const settings = data.settings;
+  const models = catalogModels();
+  const syncedAccounts = data.accounts.filter(
+    (account) => account.models?.syncedAt,
+  ).length;
+  const latestSync = Math.max(
+    0,
+    ...data.accounts.map((account) => toMs(account.models?.syncedAt)),
+  );
+
+  $('#view').innerHTML = `
+    <div class="settings-grid">
+      <form class="card settings-card" id="settingsForm">
+        <div class="card-head">
+          <div>
+            <h3>Routing</h3>
+            <p>How requests choose an account, and how failures are handled.</p>
+          </div>
+        </div>
+        <div class="field-grid">
+          <label class="field">
+            <span>Strategy</span>
+            <select name="strategy">
+              <option value="round_robin" ${settings.strategy === 'round_robin' ? 'selected' : ''}>Round robin (least recently used)</option>
+              <option value="random" ${settings.strategy === 'random' ? 'selected' : ''}>Random</option>
+              <option value="least_used" ${settings.strategy === 'least_used' ? 'selected' : ''}>Least used</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Message-limit cooldown (minutes)</span>
+            <input type="number" name="cooldownMinutes" min="1" max="1440" value="${Number(settings.cooldownMinutes) || 60}">
+          </label>
+          <label class="field">
+            <span>Default model</span>
+            <select name="defaultModel">${modelSelectOptions(settings.defaultModel)}</select>
+          </label>
+          <label class="field">
+            <span>Default effort</span>
+            <select name="defaultEffort">${settingsEffortOptions(settings.defaultEffort || 'auto')}</select>
+          </label>
+          <label class="field">
+            <span>Request timeout (seconds)</span>
+            <input type="number" name="requestTimeoutSeconds" min="30" max="600" value="${Number(settings.requestTimeoutSeconds) || 180}">
+          </label>
+        </div>
+        <label class="checkline">
+          <input type="checkbox" name="reuseConversations" ${settings.reuseConversations !== false ? 'checked' : ''}>
+          Reuse Claude conversations per session (prompt cache + conversation memory)
+        </label>
+        <label class="checkline">
+          <input type="checkbox" name="deleteConversations" ${settings.deleteConversations ? 'checked' : ''}>
+          Delete conversations after each reply when reuse is off
+        </label>
+        <div class="form-error hidden" id="settingsError"></div>
+        <div class="card-actions">
+          <button class="btn primary" type="submit">Save settings</button>
+          <span class="muted small" id="settingsSaved"></span>
+        </div>
+      </form>
+
+      <div class="stack">
+        <div class="card">
+          <div class="card-head">
+            <div><h3>Server</h3><p>Runtime information.</p></div>
+          </div>
+          <dl class="kv">
+            <div><dt>API base</dt><dd class="mono">${esc(data.server.baseUrl)}</dd></div>
+            <div><dt>Version</dt><dd class="mono">v${esc(data.server.version)}</dd></div>
+            <div><dt>Uptime</dt><dd class="mono">${esc(fmtUptime(data.server.uptimeSeconds))}</dd></div>
+            <div><dt>Started</dt><dd class="mono">${esc(fmtClock(data.server.startedAt))}</dd></div>
+            <div><dt>Accounts</dt><dd class="mono">${data.accounts.length}</dd></div>
+            <div><dt>API keys</dt><dd class="mono">${data.keys.length}</dd></div>
+            <div><dt>Data file</dt><dd class="mono small">${esc(data.server.dataFile)}</dd></div>
+          </dl>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div><h3>Model catalog</h3><p>Live models reported by Claude.</p></div>
+            <button class="btn tiny ghost" type="button" data-action="sync-models">Sync now</button>
+          </div>
+          <dl class="kv">
+            <div><dt>Available models</dt><dd class="mono">${models.length}</dd></div>
+            <div><dt>Accounts synced</dt><dd class="mono">${syncedAccounts}/${data.accounts.length}</dd></div>
+            <div><dt>Last sync</dt><dd>${latestSync ? esc(timeAgo(latestSync)) : 'never'}</dd></div>
+            <div><dt>Effort levels</dt><dd>${catalogEfforts().map((option) => esc(option.name)).join(', ')}</dd></div>
+          </dl>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div><h3>Security notes</h3><p>Local by default.</p></div>
+          </div>
+          <div class="callout warn" style="margin-top:0">
+            This server binds to <code>127.0.0.1</code> by default. Set <code>HOST=0.0.0.0</code> to expose it on your network, and set <code>ADMIN_TOKEN</code> plus at least one API key before doing so.
+          </div>
+        </div>
+
+        <div class="card danger-zone">
+          <div class="card-head">
+            <div><h3>Danger zone</h3><p>Clear the in-memory request history.</p></div>
+          </div>
+          <div class="card-actions">
+            <button class="btn tiny danger" type="button" data-action="clear-logs">Clear logs</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const form = $('#settingsForm');
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const submit = form.querySelector('button[type="submit"]');
+    const errorBox = $('#settingsError');
+    const savedLabel = $('#settingsSaved');
+    const formData = new FormData(form);
+    errorBox.classList.add('hidden');
+    submit.disabled = true;
+
+    try {
+      const result = await api('/api/settings', {
+        method: 'PUT',
+        body: {
+          strategy: formData.get('strategy'),
+          cooldownMinutes: Number(formData.get('cooldownMinutes')),
+          defaultModel: formData.get('defaultModel'),
+          defaultEffort: formData.get('defaultEffort'),
+          requestTimeoutSeconds: Number(formData.get('requestTimeoutSeconds')),
+          reuseConversations: formData.get('reuseConversations') === 'on',
+          deleteConversations: formData.get('deleteConversations') === 'on',
+        },
+      });
+      state.data.settings = result.settings;
+      toast('Settings saved', 'success');
+      if (savedLabel) {
+        savedLabel.textContent = 'Saved just now';
+        setTimeout(() => {
+          if (savedLabel) savedLabel.textContent = '';
+        }, 3000);
+      }
+    } catch (error) {
+      errorBox.textContent = error.message;
+      errorBox.classList.remove('hidden');
+    } finally {
+      submit.disabled = false;
+    }
+  });
+}
+
+/* ------------------------------------------------------------
+   Actions
+   ------------------------------------------------------------ */
+
+async function handleAction(action, button) {
+  switch (action) {
+    case 'add-account':
+      openAddAccount();
+      return;
+    case 'browser-login':
+      startBrowserLoginFlow();
+      return;
+    case 'create-key':
+      openCreateKey();
+      return;
+    case 'copy-base':
+      if (state.data) await copyText(state.data.server.baseUrl);
+      return;
+    case 'copy-curl':
+      await copyText(curlSnippet());
+      return;
+    case 'reload':
+      window.location.reload();
+      return;
+    case 'toggle-errors':
+      state.errorsOnly = !state.errorsOnly;
+      renderLogs();
+      return;
+    case 'clear-chat':
+      state.chat.messages = [];
+      state.chat.sessionId = newChatSessionId();
+      localStorage.setItem('zr_pg_session', state.chat.sessionId);
+      renderChatMessages();
+      return;
+    case 'clear-logs': {
+      if (!window.confirm('Clear all request logs?')) return;
+      await api('/api/logs', { method: 'DELETE' });
+      toast('Logs cleared', 'success');
+      await refresh();
+      return;
+    }
+    case 'sync-models': {
+      button.classList.add('loading');
+      button.disabled = true;
+      try {
+        const result = await api('/api/models/sync', { method: 'POST' });
+        const failed = result.results.filter((entry) => !entry.ok);
+        toast(
+          failed.length
+            ? `Models synced · ${failed.length} account${failed.length === 1 ? '' : 's'} failed`
+            : 'Model catalog updated',
+          failed.length ? 'warn' : 'success',
+        );
+        if (failed.length) toast(failed[0].error, 'warn');
+        await refresh();
+      } finally {
+        button.classList.remove('loading');
+        button.disabled = false;
+      }
+      return;
+    }
+    case 'test-account': {
+      const id = button.dataset.id;
+      button.classList.add('loading');
+      button.disabled = true;
+      try {
+        const result = await api(`/api/accounts/${encodeURIComponent(id)}/test`, {
+          method: 'POST',
+        });
+        toast('Session verified · Claude cookies refreshed', 'success');
+        if (result.warning) toast(result.warning, 'warn');
+      } catch (error) {
+        toast(error.message, 'error');
+      } finally {
+        button.classList.remove('loading');
+        button.disabled = false;
+        await refresh();
+      }
+      return;
+    }
+    case 'toggle-account': {
+      const id = button.dataset.id;
+      const account = state.data.accounts.find((item) => item.id === id);
+      if (!account) return;
+      try {
+        await api(`/api/accounts/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          body: { enabled: !account.enabled },
+        });
+        toast(account.enabled ? 'Account disabled' : 'Account enabled', 'success');
+        await refresh();
+      } catch (error) {
+        toast(error.message, 'error');
+      }
+      return;
+    }
+    case 'delete-account': {
+      const id = button.dataset.id;
+      const account = state.data.accounts.find((item) => item.id === id);
+      if (!account) return;
+      if (!window.confirm(`Remove "${account.name}" from the pool?`)) return;
+      try {
+        await api(`/api/accounts/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        toast('Account removed', 'success');
+        await refresh();
+      } catch (error) {
+        toast(error.message, 'error');
+      }
+      return;
+    }
+    case 'delete-key': {
+      const id = button.dataset.id;
+      const key = state.data.keys.find((item) => item.id === id);
+      if (!key) return;
+      if (!window.confirm(`Revoke API key "${key.name}"? Clients using it will stop working.`)) {
+        return;
+      }
+      try {
+        await api(`/api/keys/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        toast('API key revoked', 'success');
+        await refresh();
+      } catch (error) {
+        toast(error.message, 'error');
+      }
+      return;
+    }
+    default:
+  }
+}
+
+/* ------------------------------------------------------------
+   Boot
+   ------------------------------------------------------------ */
+
+function bindGlobalEvents() {
+  document.addEventListener('click', (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+
+    const nav = target.closest('[data-nav]');
+    if (nav) {
+      navigate(nav.dataset.nav);
+      return;
+    }
+
+    const goto = target.closest('[data-goto]');
+    if (goto) {
+      navigate(goto.dataset.goto);
+      return;
+    }
+
+    const suggestion = target.closest('[data-suggestion]');
+    if (suggestion) {
+      const input = $('#pgInput');
+      if (input) {
+        input.value = suggestion.dataset.suggestion;
+        input.focus();
+        autoResize(input);
+        $('#pgForm')?.requestSubmit();
+      }
+      return;
+    }
+
+    if (target.closest('#endpointChip')) {
+      if (state.data) copyText(state.data.server.baseUrl);
+      return;
+    }
+
+    const actionButton = target.closest('[data-action]');
+    if (actionButton) {
+      handleAction(actionButton.dataset.action, actionButton).catch((error) => {
+        toast(error.message || 'Action failed', 'error');
+      });
+    }
+  });
+
+  window.addEventListener('hashchange', () => {
+    navigate(location.hash.slice(1) || 'overview');
+  });
+}
+
+function boot() {
+  bindGlobalEvents();
+  if (!state.chat.sessionId) {
+    state.chat.sessionId = newChatSessionId();
+    localStorage.setItem('zr_pg_session', state.chat.sessionId);
+  }
+  const initial = location.hash.slice(1);
+  state.page = PAGES[initial] ? initial : 'overview';
+  $$('.nav-item').forEach((item) => {
+    item.classList.toggle('active', item.dataset.nav === state.page);
+  });
+  $('#pageTitle').textContent = PAGES[state.page].title;
+  $('#pageSubtitle').textContent = PAGES[state.page].subtitle;
+
+  refresh();
+
+  setInterval(() => {
+    if (document.hidden) return;
+    if (document.body.classList.contains('modal-open')) return;
+    refresh();
+  }, 8000);
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', boot);
+} else {
+  boot();
+}
