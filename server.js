@@ -56,9 +56,11 @@ if ((!localHosts.has(HOST) && !ADMIN_TOKEN) || placeholderTokens.has(ADMIN_TOKEN
   console.error('Set ADMIN_TOKEN to a private value before starting a network listener or using Docker.');
   process.exit(1);
 }
-// A public listener must use a strong token (at least 16 chars of non-repeating entropy).
-if (isPublic && ADMIN_TOKEN && ADMIN_TOKEN.length < 16) {
-  console.error('ADMIN_TOKEN is too short for a public host. Use at least 32 random hex chars.');
+// A public listener must use a strong token (at least 32 chars). The value is
+// read straight from the environment; this gate only rejects values that are
+// present but too weak, so the message tells the operator to lengthen it.
+if (isPublic && ADMIN_TOKEN && ADMIN_TOKEN.length < 32) {
+  console.error(`ADMIN_TOKEN is too short (${ADMIN_TOKEN.length} chars) for a public host. Use at least 32 random hex chars (64 recommended): node -p "require('crypto').randomBytes(32).toString('hex')"`);
   process.exit(1);
 }
 

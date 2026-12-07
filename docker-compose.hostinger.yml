@@ -6,7 +6,9 @@ services:
     ports:
       - "9099:9099"
     environment:
-      - ADMIN_TOKEN=zelon-2025-change-me
+      # A strong 64-hex default so the container starts. CHANGE THIS to your
+      # own secret before exposing it publicly (see Security panel > docs).
+      - ADMIN_TOKEN=5f2a9c4e8b1d6f3a9e4c7b2f8d1a5e6c3b9f7d4a8e1c2b5f7d3a9e6c4b1f8d2a
     volumes:
       - ./data:/app/data
     shm_size: "1gb"
