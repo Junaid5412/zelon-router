@@ -10,7 +10,10 @@ A local web dashboard that pools multiple free **claude.ai** accounts behind **o
 - Live 5-hour and weekly usage meters per Claude account
 - Cloudflare-safe requests using cookies captured from a real Chrome window
 - Automatic retry for transient rate limits, 24h hold on expired sessions, live logs
+- Import/export all accounts or hand-picked accounts (JSON backup with secrets)
+- Estimated input/output/cache token counters per account, per request, and in logs
 - API keys, an in-browser playground, traffic chart, and dark 9router-style UI
+- Desktop tables and mobile card layouts across every page
 
 > This talks to the unofficial Claude web API. Use accounts you own. It can break whenever Anthropic changes the website, and free plans have message limits.
 
@@ -154,6 +157,9 @@ Streaming (`"stream": true`) and `stream_options.include_usage` are supported. T
 | `GET` | `/health` | Liveness and account counts |
 | `GET` | `/api/state` | Dashboard data (accounts, keys, logs, stats) |
 | `POST` | `/api/accounts` | Add a Claude session |
+| `GET` | `/api/accounts/export` | Export all accounts (or `?ids=id1,id2`) |
+| `POST` | `/api/accounts/import` | Import a JSON export (merge/replace) |
+| `POST` | `/api/accounts/import-browser` | Add a session from the capture extension |
 | `POST` | `/api/models/sync` | Refresh live models and effort levels |
 | `POST` | `/api/login/browser` | Start a one-click browser login |
 | `GET` | `/api/login/browser/:id` | Poll a browser login |
@@ -184,6 +190,12 @@ models appear as disabled upstream and are hidden from routing.
 
 Press **Settings → Sync now** to refresh the catalog immediately; it also
 refreshes automatically every six hours and whenever an account is verified.
+
+## Backups, import, and export
+
+**Accounts → Export** creates a JSON backup of all accounts or only the rows selected with the checkboxes. **Import** restores a backup in merge mode (skip duplicates) or replace mode (delete the current pool first). The file contains `sessionKey`, browser cookies, and user-agent data — store it like a password.
+
+Token metrics are **estimates** (characters/4) because the Claude web API does not return exact billing tokens. When Claude emits `cache_performance`, cache read/write values are stored and displayed separately. Per-request input/output estimates also appear in Logs.
 
 ## Admin login
 

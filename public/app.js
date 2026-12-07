@@ -59,6 +59,7 @@ const state = {
   refreshing: false,
   errorsOnly: false,
   authRequired: false,
+  selectedAccounts: new Set(),
   chat: {
     messages: [],
     busy: false,
@@ -303,6 +304,10 @@ async function refresh() {
   try {
     const data = await api('/api/state');
     state.data = data;
+    const accountIds = new Set(data.accounts.map((account) => account.id));
+    for (const id of state.selectedAccounts) {
+      if (!accountIds.has(id)) state.selectedAccounts.delete(id);
+    }
     state.authRequired = false;
     hideLogin();
     showApp();
@@ -688,6 +693,27 @@ function accountUsageHTML(account) {
     </div>`;
 }
 
+function accountTokensHTML(account) {
+  const input = Number(account.stats?.inputTokens) || 0;
+  const output = Number(account.stats?.outputTokens) || 0;
+  const cached = Number(account.stats?.cachedTokens) || 0;
+  const cache = cacheSummary(account.cache);
+
+  return `
+    <div class="token-account">
+      <div class="token-top">
+        <strong>${esc(account.name)}</strong>
+        <span>${fmtNum(input + output)} total</span>
+      </div>
+      <div class="token-metrics">
+        <div><span>Input</span><strong>↑ ${fmtNum(input)}</strong></div>
+        <div><span>Output</span><strong>↓ ${fmtNum(output)}</strong></div>
+        <div><span>Cached</span><strong>${fmtNum(cached)}</strong></div>
+      </div>
+      ${cache ? `<div class="usage-cache">${esc(cache)}</div>` : ''}
+    </div>`;
+}
+
 function logsTable(logs, emptyText = 'No requests yet.') {
   if (!logs.length) {
     return `<div class="small-empty">${esc(emptyText)}</div>`;
@@ -701,6 +727,7 @@ function logsTable(logs, emptyText = 'No requests yet.') {
             <th>Source</th>
             <th>Account</th>
             <th>Model</th>
+            <th>Tokens</th>
             <th>Latency</th>
             <th>Status</th>
             <th>Detail</th>
@@ -711,15 +738,20 @@ function logsTable(logs, emptyText = 'No requests yet.') {
             .map(
               (log) => `
             <tr>
-              <td class="mono muted">${esc(fmtClock(log.at))}</td>
-              <td><span class="pill subtle">${esc(log.source || 'api')}</span></td>
-              <td>${esc(log.account || '—')}</td>
-              <td class="mono small">${esc(log.model || '—')}${
+              <td data-label="Time" class="mono muted">${esc(fmtClock(log.at))}</td>
+              <td data-label="Source"><span class="pill subtle">${esc(log.source || 'api')}</span></td>
+              <td data-label="Account">${esc(log.account || '—')}</td>
+              <td data-label="Model" class="mono small">${esc(log.model || '—')}${
                 log.effort ? `<span class="muted"> · ${esc(log.effort)}</span>` : ''
               }${log.reused ? '<span class="muted"> · cached</span>' : ''}</td>
-              <td class="mono muted">${esc(fmtLatency(log.ms))}</td>
-              <td><span class="badge ${log.ok ? 'ok' : 'err'}"><i></i>${log.ok ? 'OK' : 'Error'}</span></td>
-              <td class="detail-cell" title="${esc(log.message || '')}">${esc(log.message || '')}</td>
+              <td data-label="Tokens" class="mono small token-cell">
+                ↑ ${fmtNum(log.inputTokens || 0)} · ↓ ${fmtNum(log.outputTokens || 0)}${
+                  log.cachedTokens ? ` · ⚡ ${fmtNum(log.cachedTokens)}` : ''
+                }
+              </td>
+              <td data-label="Latency" class="mono muted">${esc(fmtLatency(log.ms))}</td>
+              <td data-label="Status"><span class="badge ${log.ok ? 'ok' : 'err'}"><i></i>${log.ok ? 'OK' : 'Error'}</span></td>
+              <td data-label="Detail" class="detail-cell" title="${esc(log.message || '')}">${esc(log.message || '')}</td>
             </tr>`,
             )
             .join('')}
@@ -817,6 +849,23 @@ function renderOverview() {
       </div>
     </div>
 
+    <div class="card token-card" style="margin-top:18px">
+      <div class="card-head">
+        <div>
+          <h3>Token usage</h3>
+          <p>Estimated input, output, and cached tokens per account.</p>
+        </div>
+        <span class="pill subtle">estimated</span>
+      </div>
+      <div class="token-list">
+        ${
+          accounts.length
+            ? accounts.map(accountTokensHTML).join('')
+            : '<div class="small-empty">Add an account to see token usage.</div>'
+        }
+      </div>
+    </div>
+
     <div class="grid-2">
       <div class="card chart-card">
         <div class="card-head">
@@ -878,16 +927,24 @@ function renderOverview() {
    ------------------------------------------------------------ */
 
 function accountsTable(accounts) {
+  const allSelected =
+    accounts.length > 0 &&
+    accounts.every((account) => state.selectedAccounts.has(account.id));
+
   return `
     <div class="table-wrap">
       <table class="table accounts-table">
         <thead>
           <tr>
+            <th class="check-col">
+              <input type="checkbox" id="selectAllAccounts" aria-label="Select all accounts" ${allSelected ? 'checked' : ''}>
+            </th>
             <th>Account</th>
             <th>Session</th>
             <th>Status</th>
             <th>Requests</th>
             <th>Success</th>
+            <th>Tokens</th>
             <th>Last used</th>
             <th class="right">Actions</th>
           </tr>
@@ -898,9 +955,15 @@ function accountsTable(accounts) {
               const rate = account.stats.requests
                 ? Math.round((account.stats.success / account.stats.requests) * 100)
                 : 0;
+              const tokensIn = Number(account.stats.inputTokens) || 0;
+              const tokensOut = Number(account.stats.outputTokens) || 0;
+              const selected = state.selectedAccounts.has(account.id);
               return `
-              <tr>
-                <td>
+              <tr class="${selected ? 'selected' : ''}">
+                <td class="select-cell check-col">
+                  <input type="checkbox" data-select-account="${esc(account.id)}" aria-label="Select ${esc(account.name)}" ${selected ? 'checked' : ''}>
+                </td>
+                <td data-label="Account" class="account-main">
                   <div class="identity">
                     <div class="avatar">${esc(initials(account.name))}</div>
                     <div>
@@ -918,15 +981,18 @@ function accountsTable(accounts) {
                     </div>
                   </div>
                 </td>
-                <td class="mono small muted">${esc(account.maskedKey)}</td>
-                <td>
+                <td data-label="Session" class="mono small muted">${esc(account.maskedKey)}</td>
+                <td data-label="Status">
                   ${statusBadge(account)}
                   <div class="mini-model">${account.model ? esc(account.model) : 'pool default'}</div>
                 </td>
-                <td class="mono">${fmtNum(account.stats.requests)}</td>
-                <td class="mono">${rate}%</td>
-                <td class="muted">${esc(timeAgo(account.stats.lastUsedAt))}</td>
-                <td>
+                <td data-label="Requests" class="mono">${fmtNum(account.stats.requests)}</td>
+                <td data-label="Success" class="mono">${rate}%</td>
+                <td data-label="Tokens" class="mono small token-cell" title="Estimated input and output tokens">
+                  ↑ ${fmtNum(tokensIn)} · ↓ ${fmtNum(tokensOut)}
+                </td>
+                <td data-label="Last used" class="muted">${esc(timeAgo(account.stats.lastUsedAt))}</td>
+                <td data-label="Actions">
                   <div class="actions">
                     <button class="btn tiny ghost" data-action="test-account" data-id="${esc(account.id)}" title="Verify the session and refresh Claude Cloudflare cookies">Test</button>
                     <button class="switch" data-action="toggle-account" data-id="${esc(account.id)}" title="${account.enabled ? 'Disable account' : 'Enable account'}" aria-label="${account.enabled ? 'Disable account' : 'Enable account'}">
@@ -967,6 +1033,9 @@ function renderAccounts() {
     (sum, account) => sum + account.stats.requests,
     0,
   );
+  const selectedCount = data.accounts.filter((account) =>
+    state.selectedAccounts.has(account.id),
+  ).length;
 
   $('#view').innerHTML = `
     <div class="page-head">
@@ -975,8 +1044,18 @@ function renderAccounts() {
         <p>Free Claude web sessions rotate behind one OpenAI-compatible API.</p>
       </div>
       <div class="head-actions">
+        <button class="btn ghost" data-action="import-accounts">Import</button>
+        <button class="btn ghost" data-action="export-accounts">Export</button>
         <button class="btn ghost" data-action="browser-login">Browser login</button>
         <button class="btn primary" data-action="add-account">${ICON.plus} Add account</button>
+      </div>
+    </div>
+
+    <div class="selection-bar ${selectedCount ? '' : 'hidden'}" id="selectionBar">
+      <span><strong>${selectedCount}</strong> selected</span>
+      <div class="head-actions">
+        <button class="btn tiny ghost" data-action="export-selected">Export selected</button>
+        <button class="btn tiny ghost" data-action="clear-selection">Clear</button>
       </div>
     </div>
 
@@ -996,6 +1075,23 @@ function renderAccounts() {
         ${
           data.accounts.length
             ? data.accounts.map(accountUsageHTML).join('')
+            : '<div class="small-empty">No accounts connected.</div>'
+        }
+      </div>
+    </div>
+
+    <div class="card token-card" style="margin-top:18px">
+      <div class="card-head">
+        <div>
+          <h3>Token usage</h3>
+          <p>Estimated input, output, and cached tokens across successful and failed attempts.</p>
+        </div>
+        <span class="pill subtle">estimated</span>
+      </div>
+      <div class="token-list">
+        ${
+          data.accounts.length
+            ? data.accounts.map(accountTokensHTML).join('')
             : '<div class="small-empty">No accounts connected.</div>'
         }
       </div>
@@ -1039,6 +1135,262 @@ function renderAccounts() {
       </div>
     </div>
   `;
+}
+
+async function downloadAccountsExport(ids = []) {
+  const query = ids.length
+    ? `?ids=${ids.map((id) => encodeURIComponent(id)).join(',')}`
+    : '';
+  const response = await fetch(`/api/accounts/export${query}`, {
+    credentials: 'same-origin',
+  });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null);
+    throw new Error(payload?.error?.message || `Export failed (${response.status})`);
+  }
+
+  const blob = await response.blob();
+  const disposition = response.headers.get('content-disposition') || '';
+  const match = /filename="?([^"]+)"?/.exec(disposition);
+  const filename =
+    match?.[1] ||
+    `zelon-router-accounts-${new Date().toISOString().slice(0, 10)}.json`;
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 3000);
+
+  const count = ids.length || state.data?.accounts?.length || 0;
+  toast(`Exported ${count} account${count === 1 ? '' : 's'} · contains secrets`, 'warn');
+}
+
+function openExportAccounts() {
+  const data = state.data;
+  const selected = selectedAccountIds();
+  if (!data?.accounts?.length) {
+    toast('No accounts to export', 'warn');
+    return;
+  }
+
+  openModal(
+    `
+    <div class="modal-head">
+      <div>
+        <h2>Export accounts</h2>
+        <p>Download a JSON backup of Claude sessions and cookies.</p>
+      </div>
+      <button class="icon-btn" data-close aria-label="Close">✕</button>
+    </div>
+    <div class="form" style="padding:18px 22px 4px">
+      <label class="radio-line">
+        <input type="radio" name="exportScope" value="all" checked>
+        <span><strong>All accounts</strong><small>${data.accounts.length} session${data.accounts.length === 1 ? '' : 's'} in this pool</small></span>
+      </label>
+      <label class="radio-line ${selected.length ? '' : 'disabled'}">
+        <input type="radio" name="exportScope" value="selected" ${selected.length ? '' : 'disabled'}>
+        <span><strong>Selected accounts</strong><small>${selected.length ? `${selected.length} selected in the table` : 'Select accounts in the table first'}</small></span>
+      </label>
+      <div class="callout warn" style="margin:14px 0 0">
+        This file contains <code>sessionKey</code> and Cloudflare cookies. Treat it like a password and delete it after restoring.
+      </div>
+      <div class="form-error hidden" id="exportError"></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn ghost" type="button" data-close>Cancel</button>
+      <button class="btn primary" type="button" id="exportDownload">Download JSON</button>
+    </div>
+  `,
+    {
+      onMount({ root, close }) {
+        const button = $('#exportDownload', root);
+        const errorBox = $('#exportError', root);
+        button.addEventListener('click', async () => {
+          const scope = $('input[name="exportScope"]:checked', root)?.value || 'all';
+          const ids = scope === 'selected' ? selectedAccountIds() : [];
+          if (scope === 'selected' && ids.length === 0) {
+            errorBox.textContent = 'Select at least one account.';
+            errorBox.classList.remove('hidden');
+            return;
+          }
+          button.disabled = true;
+          button.textContent = 'Preparing…';
+          try {
+            await downloadAccountsExport(ids);
+            close();
+          } catch (error) {
+            errorBox.textContent = error.message;
+            errorBox.classList.remove('hidden');
+          } finally {
+            button.disabled = false;
+            button.textContent = 'Download JSON';
+          }
+        });
+      },
+    },
+  );
+}
+
+function openImportAccounts() {
+  openModal(
+    `
+    <div class="modal-head">
+      <div>
+        <h2>Import accounts</h2>
+        <p>Restore a Zelon Router JSON export or a compatible account list.</p>
+      </div>
+      <button class="icon-btn" data-close aria-label="Close">✕</button>
+    </div>
+    <div class="form" style="padding:18px 22px 4px">
+      <label class="import-drop" id="importDrop" for="importFile">
+        <input type="file" id="importFile" accept="application/json,.json" hidden>
+        <strong>Choose a JSON file or drop it here</strong>
+        <span>Exports from Zelon Router contain session keys and cookies.</span>
+      </label>
+      <div class="import-summary hidden" id="importSummary"></div>
+
+      <div class="field-grid" style="padding:14px 0 0">
+        <label class="field" style="padding:0">
+          <span>Import mode</span>
+          <select id="importMode">
+            <option value="merge">Merge · keep existing accounts</option>
+            <option value="replace">Replace · remove existing first</option>
+          </select>
+        </label>
+        <label class="checkline" style="padding:14px 0 0">
+          <input type="checkbox" id="importVerify">
+          Verify sessions with Claude (slower)
+        </label>
+      </div>
+
+      <div class="callout warn" style="margin:14px 0 0">
+        Review the file before importing. Replace mode deletes the current account pool, but not API keys or logs.
+      </div>
+      <div class="form-error hidden" id="importError"></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn ghost" type="button" data-close>Cancel</button>
+      <button class="btn primary" type="button" id="importSubmit" disabled>Import accounts</button>
+    </div>
+  `,
+    {
+      wide: true,
+      onMount({ root, close }) {
+        const fileInput = $('#importFile', root);
+        const dropZone = $('#importDrop', root);
+        const summary = $('#importSummary', root);
+        const errorBox = $('#importError', root);
+        const submit = $('#importSubmit', root);
+        let parsed = null;
+
+        const handleFile = async (file) => {
+          parsed = null;
+          submit.disabled = true;
+          errorBox.classList.add('hidden');
+
+          if (!file) return;
+          if (file.size > 20 * 1024 * 1024) {
+            errorBox.textContent = 'The file is larger than 20 MB.';
+            errorBox.classList.remove('hidden');
+            return;
+          }
+
+          try {
+            const text = await file.text();
+            const payload = JSON.parse(text);
+            const accounts = Array.isArray(payload)
+              ? payload
+              : Array.isArray(payload.accounts)
+                ? payload.accounts
+                : null;
+            if (!accounts || accounts.length === 0) {
+              throw new Error('No accounts array found in this file.');
+            }
+
+            parsed = payload;
+            summary.innerHTML = `
+              <div class="import-file-row">
+                <strong>${esc(file.name)}</strong>
+                <span>${accounts.length} account${accounts.length === 1 ? '' : 's'}${
+                  payload.exportedAt ? ` · exported ${esc(timeAgo(payload.exportedAt))}` : ''
+                }</span>
+              </div>`;
+            summary.classList.remove('hidden');
+            submit.disabled = false;
+          } catch (error) {
+            summary.classList.add('hidden');
+            errorBox.textContent = error.message || 'Could not read the JSON file.';
+            errorBox.classList.remove('hidden');
+          }
+        };
+
+        fileInput.addEventListener('change', () => handleFile(fileInput.files?.[0]));
+
+        for (const eventName of ['dragenter', 'dragover']) {
+          dropZone.addEventListener(eventName, (event) => {
+            event.preventDefault();
+            dropZone.classList.add('dragging');
+          });
+        }
+        for (const eventName of ['dragleave', 'drop']) {
+          dropZone.addEventListener(eventName, (event) => {
+            event.preventDefault();
+            dropZone.classList.remove('dragging');
+          });
+        }
+        dropZone.addEventListener('drop', (event) => {
+          const file = event.dataTransfer?.files?.[0];
+          if (file) handleFile(file);
+        });
+
+        submit.addEventListener('click', async () => {
+          if (!parsed) return;
+          const mode = $('#importMode', root).value;
+          const verify = $('#importVerify', root).checked;
+
+          if (
+            mode === 'replace' &&
+            !window.confirm('Replace the entire account pool with this file?')
+          ) {
+            return;
+          }
+
+          errorBox.classList.add('hidden');
+          submit.disabled = true;
+          submit.textContent = 'Importing…';
+
+          const body = Array.isArray(parsed)
+            ? { accounts: parsed, mode, verify }
+            : { ...parsed, mode, verify };
+
+          try {
+            const result = await api('/api/accounts/import', {
+              method: 'POST',
+              body,
+            });
+            close();
+            toast(
+              `Imported ${result.imported} account${result.imported === 1 ? '' : 's'}${
+                result.skipped ? ` · ${result.skipped} skipped` : ''
+              }`,
+              result.skipped ? 'warn' : 'success',
+            );
+            if (result.errors?.length) toast(result.errors[0], 'warn');
+            state.selectedAccounts.clear();
+            await refresh();
+          } catch (error) {
+            errorBox.textContent = error.message;
+            errorBox.classList.remove('hidden');
+            submit.disabled = false;
+            submit.textContent = 'Import accounts';
+          }
+        });
+      },
+    },
+  );
 }
 
 function openAddAccount() {
@@ -1423,12 +1775,12 @@ function keysTable(keys) {
             .map(
               (key) => `
             <tr>
-              <td><strong>${esc(key.name)}</strong></td>
-              <td class="mono small">${esc(key.prefix)}</td>
-              <td class="mono">${fmtNum(key.requests)}</td>
-              <td class="muted">${esc(timeAgo(key.lastUsedAt))}</td>
-              <td class="muted">${esc(timeAgo(key.createdAt))}</td>
-              <td>
+              <td data-label="Name"><strong>${esc(key.name)}</strong></td>
+              <td data-label="Key" class="mono small">${esc(key.prefix)}</td>
+              <td data-label="Requests" class="mono">${fmtNum(key.requests)}</td>
+              <td data-label="Last used" class="muted">${esc(timeAgo(key.lastUsedAt))}</td>
+              <td data-label="Created" class="muted">${esc(timeAgo(key.createdAt))}</td>
+              <td data-label="Actions">
                 <div class="actions">
                   <button class="icon-btn danger" data-action="delete-key" data-id="${esc(key.id)}" title="Revoke key" aria-label="Revoke key">${ICON.trash}</button>
                 </div>
@@ -2175,6 +2527,28 @@ async function handleAction(action, button) {
     case 'add-account':
       openAddAccount();
       return;
+    case 'import-accounts':
+      openImportAccounts();
+      return;
+    case 'export-accounts':
+      openExportAccounts();
+      return;
+    case 'export-selected': {
+      const ids = selectedAccountIds();
+      if (ids.length === 0) {
+        toast('Select at least one account', 'warn');
+        return;
+      }
+      await downloadAccountsExport(ids);
+      return;
+    }
+    case 'clear-selection':
+      state.selectedAccounts.clear();
+      updateSelectionUI();
+      $$('[data-select-account]').forEach((checkbox) => {
+        checkbox.checked = false;
+      });
+      return;
     case 'browser-login':
       openBrowserLoginOptions();
       return;
@@ -2351,9 +2725,65 @@ function bindGlobalEvents() {
     }
   });
 
+  document.addEventListener('change', (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement)) return;
+
+    if (target.id === 'selectAllAccounts') {
+      const accounts = state.data?.accounts || [];
+      if (target.checked) {
+        for (const account of accounts) state.selectedAccounts.add(account.id);
+      } else {
+        state.selectedAccounts.clear();
+      }
+      $$('[data-select-account]').forEach((checkbox) => {
+        checkbox.checked = target.checked;
+      });
+      updateSelectionUI();
+      return;
+    }
+
+    if (target.matches('[data-select-account]')) {
+      const id = target.dataset.selectAccount;
+      if (!id) return;
+      if (target.checked) state.selectedAccounts.add(id);
+      else state.selectedAccounts.delete(id);
+      updateSelectionUI();
+    }
+  });
+
   window.addEventListener('hashchange', () => {
     navigate(location.hash.slice(1) || 'overview');
   });
+}
+
+function updateSelectionUI() {
+  const accounts = state.data?.accounts || [];
+  const count = accounts.filter((account) =>
+    state.selectedAccounts.has(account.id),
+  ).length;
+  const bar = $('#selectionBar');
+  if (bar) {
+    bar.classList.toggle('hidden', count === 0);
+    const strong = bar.querySelector('strong');
+    if (strong) strong.textContent = String(count);
+  }
+  $$('.accounts-table tbody tr').forEach((row) => {
+    const checkbox = row.querySelector('[data-select-account]');
+    row.classList.toggle('selected', Boolean(checkbox?.checked));
+  });
+  const all = $('#selectAllAccounts');
+  if (all) {
+    all.checked =
+      accounts.length > 0 &&
+      accounts.every((account) => state.selectedAccounts.has(account.id));
+  }
+}
+
+function selectedAccountIds() {
+  return (state.data?.accounts || [])
+    .filter((account) => state.selectedAccounts.has(account.id))
+    .map((account) => account.id);
 }
 
 function boot() {

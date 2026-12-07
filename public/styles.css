@@ -1128,7 +1128,9 @@ code {
 
 .head-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
 }
 
@@ -1471,6 +1473,7 @@ code {
 
 .pg-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding: 12px 16px;
@@ -2491,6 +2494,225 @@ code {
 }
 
 /* ------------------------------------------------------------
+   Bulk selection, tokens, import/export
+   ------------------------------------------------------------ */
+
+.check-col {
+  width: 38px;
+  text-align: center !important;
+}
+
+.check-col input,
+.table input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--amber);
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.selection-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border: 1px solid rgba(255, 176, 31, 0.2);
+  border-radius: 11px;
+  background: rgba(255, 176, 31, 0.045);
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.selection-bar strong {
+  color: var(--amber);
+}
+
+.token-card {
+  padding-bottom: 4px;
+}
+
+.token-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+  padding: 0 20px 18px;
+}
+
+.token-account {
+  padding: 14px 15px;
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.018);
+}
+
+.token-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.token-top strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.token-top span {
+  color: var(--text-3);
+  font-family: var(--mono);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.token-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.token-metrics > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.15);
+}
+
+.token-metrics span {
+  color: var(--text-3);
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.token-metrics strong {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.token-cell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  color: var(--text-2);
+}
+
+.token-cell span {
+  white-space: nowrap;
+}
+
+.table tbody tr.selected {
+  background: rgba(255, 176, 31, 0.045);
+}
+
+.import-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 26px 20px;
+  border: 1px dashed #2a3344;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.018);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.import-drop:hover,
+.import-drop.dragging {
+  border-color: rgba(255, 176, 31, 0.45);
+  background: rgba(255, 176, 31, 0.045);
+}
+
+.import-drop strong {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.import-drop span {
+  color: var(--text-3);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.import-summary {
+  margin-top: 12px;
+  padding: 11px 12px;
+  border: 1px solid rgba(61, 220, 151, 0.2);
+  border-radius: 9px;
+  background: rgba(61, 220, 151, 0.045);
+}
+
+.import-file-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.import-file-row strong {
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+.import-file-row span {
+  color: var(--text-3);
+  font-size: 10.5px;
+}
+
+.radio-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 9px;
+  padding: 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.015);
+  cursor: pointer;
+}
+
+.radio-line:has(input:checked) {
+  border-color: rgba(255, 176, 31, 0.35);
+  background: rgba(255, 176, 31, 0.04);
+}
+
+.radio-line input {
+  margin-top: 3px;
+  accent-color: var(--amber);
+}
+
+.radio-line > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.radio-line strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.radio-line small {
+  color: var(--text-3);
+  font-size: 10.5px;
+}
+
+.radio-line.disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ------------------------------------------------------------
    Responsive
    ------------------------------------------------------------ */
 
@@ -2634,5 +2856,230 @@ code {
 
   .table .detail-cell {
     max-width: 160px;
+  }
+}
+
+/* Mobile card tables and compact mobile layout */
+
+@media (max-width: 760px) {
+  .table-wrap {
+    overflow: visible;
+  }
+
+  .table,
+  .table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .table thead {
+    display: none;
+  }
+
+  .table tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px;
+  }
+
+  .table tbody tr {
+    position: relative;
+    display: block;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: linear-gradient(180deg, rgba(20, 24, 33, 0.85), rgba(13, 16, 23, 0.9));
+    padding: 9px 10px;
+  }
+
+  .table tbody tr:hover {
+    background: linear-gradient(180deg, rgba(20, 24, 33, 0.85), rgba(13, 16, 23, 0.9));
+  }
+
+  .table tbody td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 7px 4px;
+    border: 0;
+    text-align: right;
+    white-space: normal;
+  }
+
+  .table tbody td::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    color: var(--text-3);
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-align: left;
+    text-transform: uppercase;
+  }
+
+  .table tbody td.account-main {
+    display: block;
+    padding: 4px 38px 8px 4px;
+    text-align: left;
+  }
+
+  .table tbody td.account-main::before {
+    display: none;
+  }
+
+  .table tbody td.select-cell {
+    position: absolute;
+    top: 13px;
+    right: 11px;
+    width: auto;
+    padding: 0;
+  }
+
+  .table tbody td.select-cell::before {
+    display: none;
+  }
+
+  .table tbody .actions {
+    justify-content: flex-end;
+  }
+
+  .table .detail-cell {
+    max-width: none;
+    overflow: visible;
+    white-space: normal;
+    word-break: break-word;
+  }
+
+  .table .token-cell {
+    justify-content: flex-end;
+  }
+
+  .selection-bar {
+    flex-wrap: wrap;
+  }
+
+  .page-head .head-actions {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .page-head .head-actions .btn {
+    flex: 1 1 auto;
+  }
+
+  .token-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .chart {
+    height: 108px;
+    gap: 2px;
+    margin-left: 14px;
+    margin-right: 14px;
+  }
+
+  .chart-tick {
+    display: none;
+  }
+
+  .login-options {
+    padding: 14px 16px 4px;
+  }
+
+  .option-actions .btn,
+  .option-actions .linkbtn {
+    flex: 1 1 100%;
+  }
+
+  .modal-backdrop {
+    padding: 4vh 12px 18px;
+  }
+
+  .auth-card {
+    padding: 28px 20px 22px;
+  }
+
+  .remote-shell {
+    padding: 12px;
+  }
+
+  .remote-toolbar {
+    flex-direction: column;
+  }
+
+  .remote-actions {
+    width: 100%;
+  }
+
+  .remote-actions .btn {
+    flex: 1;
+  }
+
+  .remote-foot {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  .remote-stage img {
+    max-height: 68vh;
+  }
+}
+
+@media (max-width: 520px) {
+  .user-actions,
+  .head-actions {
+    gap: 6px;
+  }
+
+  .stats-grid {
+    gap: 10px;
+  }
+
+  .stat {
+    padding: 14px;
+  }
+
+  .stat-value {
+    font-size: 20px;
+  }
+
+  .usage-list,
+  .token-list {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .token-metrics {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .token-metrics > div:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .topbar {
+    padding: 13px 14px;
+  }
+
+  .view {
+    padding: 16px 14px 54px;
+  }
+
+  .playground {
+    height: calc(100vh - 190px);
+  }
+
+  .pg-toolbar {
+    gap: 8px;
+  }
+
+  .pg-toolbar .inline-field {
+    flex: 1 1 45%;
+  }
+
+  .pg-toolbar .inline-field select {
+    width: 100%;
   }
 }
