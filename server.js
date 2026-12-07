@@ -56,12 +56,18 @@ if ((!localHosts.has(HOST) && !ADMIN_TOKEN) || placeholderTokens.has(ADMIN_TOKEN
   console.error('Set ADMIN_TOKEN to a private value before starting a network listener or using Docker.');
   process.exit(1);
 }
-// A public listener must use a strong token (at least 32 chars). The value is
-// read straight from the environment; this gate only rejects values that are
-// present but too weak, so the message tells the operator to lengthen it.
-if (isPublic && ADMIN_TOKEN && ADMIN_TOKEN.length < 32) {
-  console.error(`ADMIN_TOKEN is too short (${ADMIN_TOKEN.length} chars) for a public host. Use at least 32 random hex chars (64 recommended): node -p "require('crypto').randomBytes(32).toString('hex')"`);
+// A public listener should use a reasonably strong password. The hard floor is
+// configurable (ADMIN_TOKEN_MIN_LENGTH, default 8) so a short password is fine
+// when you accept the risk; anything shorter is rejected. Tokens that are
+// present but under 32 chars log a warning (not a fatal error) recommending a
+// longer secret, without blocking startup.
+const MIN_TOKEN_LEN = Number(process.env.ADMIN_TOKEN_MIN_LENGTH || 8);
+if (isPublic && ADMIN_TOKEN && ADMIN_TOKEN.length < MIN_TOKEN_LEN) {
+  console.error(`ADMIN_TOKEN is too short (${ADMIN_TOKEN.length} chars). Minimum is ${MIN_TOKEN_LEN} on a public host — use a longer password or set ADMIN_TOKEN_MIN_LENGTH to lower this floor.`);
   process.exit(1);
+}
+if (isPublic && ADMIN_TOKEN && ADMIN_TOKEN.length < 32) {
+  console.warn(`[security] ADMIN_TOKEN is only ${ADMIN_TOKEN.length} chars. 64 random hex is strongly recommended for a public host.`);
 }
 
 initStore();
