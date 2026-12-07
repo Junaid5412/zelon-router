@@ -6,13 +6,7 @@ services:
     ports:
       - "9099:9099"
     environment:
-      PORT: "9099"
-      HOST: "0.0.0.0"
-      ADMIN_TOKEN: "zelon-2025-change-me"
-      BROWSER_PATH: "/usr/bin/chromium"
-      BROWSER_NO_SANDBOX: "1"
-      BROWSER_CONTAINER: "1"
-      DISPLAY: ":99"
+      - ADMIN_TOKEN=zelon-2025-change-me
     volumes:
       - ./data:/app/data
     shm_size: "1gb"
