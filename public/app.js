@@ -1588,7 +1588,7 @@ function openBrowserLoginOptions(prefillName = '') {
     ? 'Opens the router\u2019s sign-in window in a new live tab. Sign in and the session is captured and added to the pool automatically \u2014 no extension, no extra clicks.'
     : 'Opens a Claude sign-in window on this machine. Sign in and the session is captured and added to the pool automatically \u2014 no extension, no extra clicks.';
   const featuredNote = remote
-    ? 'The router runs headless, so a native window can\u2019t be shown \u2014 this live tab mirrors it. A fresh temporary Chrome profile is used, so you can add several accounts in a row.'
+    ? 'The router runs headless, so a native window can\u2019t be shown \u2014 this opens a small live sign-in window instead. A fresh temporary Chrome profile is used, so you can add several accounts in a row.'
     : 'Best when the router runs on your PC. A fresh temporary Chrome profile is used, so you can add several accounts in a row.';
   openModal(
     `
@@ -1651,9 +1651,16 @@ function openRemoteLoginTab(prefillName = '') {
   const query = prefillName
     ? `?name=${encodeURIComponent(String(prefillName).trim())}`
     : '';
-  const tab = window.open(`/remote-login.html${query}`, '_blank');
+  // Open as a compact, centered popup window — the VPS equivalent of the local
+  // temporary sign-in window — instead of a full-size tab.
+  const width = 620;
+  const height = 780;
+  const left = Math.max(0, Math.round((window.screen.availWidth - width) / 2));
+  const top = Math.max(0, Math.round((window.screen.availHeight - height) / 2));
+  const features = `popup=no,width=${width},height=${height},left=${left},top=${top},menubar=no,toolbar=no,location=no,status=no`;
+  const tab = window.open(`/remote-login.html${query}`, '_blank', features);
   if (!tab) {
-    toast('Allow pop-ups for this site to open the browser login tab.', 'error');
+    toast('Allow pop-ups for this site to open the sign-in window.', 'error');
   }
 }
 
@@ -1664,7 +1671,7 @@ function openSignin(prefillName = '') {
   const remote = Boolean(state.data?.server?.remoteLogin);
   if (remote) {
     openRemoteLoginTab(prefillName);
-    toast('Router is headless — opening the live sign-in window in a new tab.', 'info');
+    toast('Router is headless — opening the live sign-in window in a small popup.', 'info');
     return;
   }
   startBrowserLoginFlow(prefillName);
