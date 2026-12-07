@@ -1054,9 +1054,9 @@ function openAddAccount() {
     <div class="login-alt">
       <div>
         <strong>One-click browser login</strong>
-        <span>Open a temporary Chrome window, sign in to Claude, and the session is captured automatically.</span>
+        <span>Open a secure new tab with a live Chrome window on the router, sign in to Claude, and the session is captured automatically.</span>
       </div>
-      <button type="button" class="btn primary" id="browserLoginBtn">Open login window</button>
+      <button type="button" class="btn primary" id="browserLoginBtn">Open login tab</button>
     </div>
     <div class="or-divider"><span>or paste a sessionKey</span></div>
     <form class="form" id="addAccountForm">
@@ -1093,7 +1093,7 @@ function openAddAccount() {
         $('#browserLoginBtn', root).addEventListener('click', () => {
           const name = $('#addAccountForm [name="name"]', root)?.value || '';
           close();
-          startBrowserLoginFlow(name);
+          openRemoteLoginTab(name);
         });
         form.addEventListener('submit', async (event) => {
           event.preventDefault();
@@ -1175,6 +1175,16 @@ function openAddAccount() {
       },
     },
   );
+}
+
+function openRemoteLoginTab(prefillName = '') {
+  const query = prefillName
+    ? `?name=${encodeURIComponent(String(prefillName).trim())}`
+    : '';
+  const tab = window.open(`/remote-login.html${query}`, '_blank');
+  if (!tab) {
+    toast('Allow pop-ups for this site to open the browser login tab.', 'error');
+  }
 }
 
 function startBrowserLoginFlow(prefillName = '') {
@@ -2117,7 +2127,7 @@ async function handleAction(action, button) {
       openAddAccount();
       return;
     case 'browser-login':
-      startBrowserLoginFlow();
+      openRemoteLoginTab();
       return;
     case 'create-key':
       openCreateKey();
@@ -2299,6 +2309,24 @@ function bindGlobalEvents() {
 
 function boot() {
   bindGlobalEvents();
+
+  try {
+    const loginChannel = new BroadcastChannel('zelon-router-login');
+    loginChannel.addEventListener('message', (event) => {
+      if (event.data?.type === 'connected') {
+        toast(
+          event.data.account
+            ? `Account connected · ${event.data.account}`
+            : 'Account connected via browser login',
+          'success',
+        );
+        refresh();
+      }
+    });
+  } catch {
+    // BroadcastChannel is optional.
+  }
+
   localStorage.removeItem('zr_admin_token');
   $('#appRoot')?.classList.add('hidden');
   if (!state.chat.sessionId) {

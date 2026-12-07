@@ -38,10 +38,10 @@ The server binds to `127.0.0.1` only by default. Data is stored in `data/db.json
 
 ## One-click browser login
 
-1. Open **Accounts → Browser login**.
-2. A temporary Chrome/Edge window opens at `claude.ai/login` with its own throwaway profile.
-3. Sign in to the Claude account there. The router watches that window and detects the `sessionKey` **and the Cloudflare cookies** automatically.
-4. It verifies the session, adds the account, and closes the window by itself.
+1. Open **Accounts → Browser login** (or **Add account → Open login tab**).
+2. A **new tab** opens with a live view of a temporary Chrome window running on the router. This works on a headless VPS too.
+3. Click inside the view, then type/sign in to Claude. The router watches the real browser and detects the `sessionKey` **and the Cloudflare cookies** automatically.
+4. It verifies the session, adds the account, and closes the temporary browser.
 5. Repeat for each account — every login gets a fresh profile, so accounts never mix.
 
 The Cloudflare cookies are what let server-side requests behave like a normal browser and avoid the “429 Rate limited” loop. When you add an account by pasting a `sessionKey`, a small Chrome window briefly opens to capture them too. Press **Test** on an account at any time to refresh the session and its Cloudflare cookies.
@@ -281,7 +281,7 @@ If the shared network has a different name, check `docker network ls` and update
 | Symptom | Fix |
 | --- | --- |
 | `Port 9099 is already in use` | Run with `PORT=9100 npm start` or stop the other process |
-| Browser login window does not open | Install Chrome/Edge/Brave, or set `BROWSER_PATH`; paste a `sessionKey` manually as fallback |
+| Browser login tab does not open | Allow pop-ups for the dashboard; the live screen needs Chrome/Chromium on the server (`BROWSER_PATH`). Paste a `sessionKey` as fallback. |
 | Browser login says “already connected” | That Claude account is already in the pool — remove the old entry first |
 | `Claude returned HTTP 403` / Cloudflare | Network/IP blocked; retry or use another connection |
 | `HTTP 429 — Rate limited` | Click **Test** on the account to refresh its Cloudflare cookies; add another account if Claude's message quota is actually exhausted |

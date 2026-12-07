@@ -2,7 +2,11 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { handleApi, handleChatCompletions, handlePlayground } from './lib/api.js';
-import { shutdownBrowserLogins } from './lib/browser-login.js';
+import {
+  getLoginFrame,
+  sendLoginInput,
+  shutdownBrowserLogins,
+} from './lib/browser-login.js';
 import { flush, initStore, paths, state } from './lib/store.js';
 import { publicModelList } from './lib/models.js';
 import { VERSION } from './lib/util.js';
@@ -39,6 +43,14 @@ const STATIC_FILES = new Map([
   ['/app.js', { file: 'app.js', type: 'text/javascript; charset=utf-8' }],
   ['/styles.css', { file: 'styles.css', type: 'text/css; charset=utf-8' }],
   ['/favicon.svg', { file: 'favicon.svg', type: 'image/svg+xml' }],
+  [
+    '/remote-login.html',
+    { file: 'remote-login.html', type: 'text/html; charset=utf-8' },
+  ],
+  [
+    '/remote-login.js',
+    { file: 'remote-login.js', type: 'text/javascript; charset=utf-8' },
+  ],
 ]);
 
 const staticCache = new Map();
@@ -176,6 +188,26 @@ const server = http.createServer(async (req, res) => {
             code: 'admin_auth',
           },
         });
+      }
+
+      const frameMatch = pathname.match(
+        /^\/api\/login\/browser\/([^/]+)\/frame$/,
+      );
+      if (frameMatch && method === 'GET') {
+        const frame = await getLoginFrame(decodeURIComponent(frameMatch[1]));
+        return sendJson(res, 200, frame);
+      }
+
+      const inputMatch = pathname.match(
+        /^\/api\/login\/browser\/([^/]+)\/input$/,
+      );
+      if (inputMatch && method === 'POST') {
+        const body = await readJson(req);
+        const result = await sendLoginInput(
+          decodeURIComponent(inputMatch[1]),
+          body,
+        );
+        return sendJson(res, 200, result);
       }
 
       if (pathname === '/api/playground' && method === 'POST') {
