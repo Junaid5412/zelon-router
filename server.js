@@ -7,9 +7,9 @@ import {
   sendLoginInput,
   shutdownBrowserLogins,
 } from './lib/browser-login.js';
-import { flush, initStore, paths, state } from './lib/store.js';
+import { addBlockedIp, flush, getBlockedIps, initStore, paths, removeBlockedIp, state } from './lib/store.js';
 import { publicModelList } from './lib/models.js';
-import { VERSION } from './lib/util.js';
+import { VERSION, RouterError } from './lib/util.js';
 import {
   ADMIN_COOKIE,
   clearSessionCookie,
@@ -25,6 +25,7 @@ import {
   clientIp,
   encryptionInfo,
   getSecurityEvents,
+  ipIsBlocked,
   isIpAllowed,
   parseAllowlist,
   recordSecurityEvent,
@@ -184,6 +185,14 @@ const server = http.createServer(async (req, res) => {
 
   const realIp = clientIp(req, { trustProxy: TRUST_PROXY, clientIpHeader: CLIENT_IP_HEADER });
 
+  // Hard block: a blocked IP/device is rejected before anything else, even when
+  // it arrives through a proxy/VPN, because we match the *real* client IP.
+  if (ipIsBlocked(realIp, getBlockedIps())) {
+    recordSecurityEvent({ type: 'ip_blocked', ip: realIp, path: req.url, ua: req.headers['user-agent'] });
+    res.setHeader('x-blocked', '1');
+    return sendJson(res, 403, { error: { message: 'This address is blocked on this router.', code: 'ip_blocked' } });
+  }
+
   try {
     const protocol = isSecureRequest(req) ? 'https:' : 'http:';
     const base = new URL(protocol + '//' + req.headers.host);
@@ -244,7 +253,32 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 401, { error: { message: 'Admin login required.', code: 'admin_auth' } });
       }
       const limit = Math.min(500, Number(new URL(req.url, 'http://x').searchParams.get('limit')) || 100);
-      return sendJson(res, 200, { events: getSecurityEvents(limit), encryption: encryptionInfo() });
+      return sendJson(res, 200, { events: getSecurityEvents(limit), encryption: encryptionInfo(), blockedIps: getBlockedIps() });
+    }
+
+    if (pathname === '/api/security/block' && method === 'POST') {
+      if (!isAdminAuthenticated(req, realIp)) {
+        return sendJson(res, 401, { error: { message: 'Admin login required.', code: 'admin_auth' } });
+      }
+      const body = await readJson(req, 4096);
+      const ip = String(body.ip || '').trim();
+      if (ipIsBlocked(realIp, [ip]) && ip === realIp) {
+        throw new RouterError('You cannot block the address you are signed in from.', { status: 400, code: 'self_block' });
+      }
+      const list = addBlockedIp(ip, String(body.note || ''));
+      recordSecurityEvent({ type: 'ip_blocked_admin', ip, note: String(body.note || '') });
+      return sendJson(res, 200, { ok: true, blockedIps: list });
+    }
+
+    if (pathname === '/api/security/unblock' && method === 'POST') {
+      if (!isAdminAuthenticated(req, realIp)) {
+        return sendJson(res, 401, { error: { message: 'Admin login required.', code: 'admin_auth' } });
+      }
+      const body = await readJson(req, 4096);
+      const ip = String(body.ip || '').trim();
+      const list = removeBlockedIp(ip);
+      recordSecurityEvent({ type: 'ip_unblocked_admin', ip });
+      return sendJson(res, 200, { ok: true, blockedIps: list });
     }
 
     if (pathname === '/api/login' && method === 'POST') {

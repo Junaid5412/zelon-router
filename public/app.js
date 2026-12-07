@@ -28,6 +28,10 @@ const PAGES = {
     title: 'Settings',
     subtitle: 'Routing strategy, cooldowns and defaults.',
   },
+  security: {
+    title: 'Security',
+    subtitle: 'Encryption, IP blocklist, and the full security audit trail.',
+  },
 };
 
 function lineIcon(path) {
@@ -65,6 +69,7 @@ const ICON = {
 
 const state = {
   data: null,
+  security: null,
   page: 'overview',
   refreshing: false,
   errorsOnly: false,
@@ -560,6 +565,9 @@ function renderCurrentPage(force = false) {
       break;
     case 'settings':
       renderSettings();
+      break;
+    case 'security':
+      renderSecurity();
       break;
     default:
       renderOverview();
@@ -2661,6 +2669,154 @@ function renderSettings() {
       submit.disabled = false;
     }
   });
+}
+
+/* ------------------------------------------------------------
+   Security
+   ------------------------------------------------------------ */
+
+function renderSecurity() {
+  const sec = state.security || {};
+  const enc = sec.encryption || {};
+  const events = Array.isArray(sec.events) ? sec.events : [];
+  const blockedIps = Array.isArray(sec.blockedIps) ? sec.blockedIps : [];
+
+  const eventLabel = {
+    login_failed: 'login failed',
+    login_blocked: 'login blocked (rate)',
+    login_ok: 'login ok',
+    admin_unauthorized: 'admin unauthorized',
+    admin_ip_denied: 'admin IP denied',
+    api_key_rejected: 'API key rejected',
+    api_key_rate_limited: 'API key rate limited',
+    ip_blocked: 'IP blocked (live)',
+    ip_blocked_admin: 'IP blocked by admin',
+    ip_unblocked_admin: 'IP unblocked by admin',
+  };
+
+  const blockedRows = blockedIps
+    .map((entry) => {
+      const ip = typeof entry === 'string' ? entry : entry.ip;
+      const note = typeof entry === 'object' ? entry.note : '';
+      return `
+        <tr>
+          <td class="mono">${esc(ip)}</td>
+          <td>${esc(note || '—')}</td>
+          <td class="right"><button class="btn tiny ghost" type="button" data-action="unblock-ip" data-ip="${esc(ip)}">Unblock</button></td>
+        </tr>`;
+    })
+    .join('');
+
+  const eventRows = events
+    .slice(0, 60)
+    .map((event) => {
+      const denied = /denied|blocked|rejected|failed/.test(event.type || '');
+      const detail = [event.ip, event.path, event.note, event.key, event.message].filter(Boolean).join(' · ');
+      return `
+        <tr>
+          <td class="mono muted">${esc(fmtClock(event.at))}</td>
+          <td><span class="badge ${denied ? 'err' : 'ok'}"><i></i>${esc(eventLabel[event.type] || event.type || 'event')}</span></td>
+          <td class="mono small">${esc(event.ip || '—')}</td>
+          <td class="detail-cell" title="${esc(event.ua || '')}">${esc(detail || '—')}</td>
+        </tr>`;
+    })
+    .join('');
+
+  $('#view').innerHTML = `
+    <div class="settings-grid">
+      <div class="stack">
+        <div class="card">
+          <div class="card-head">
+            <div><h3>Encryption at rest</h3><p>Secrets stored in <code>data/db.json</code>.</p></div>
+          </div>
+          <dl class="kv">
+            <div><dt>Status</dt><dd>${enc.enabled ? '<span class="badge ok"><i></i>Enabled</span>' : '<span class="badge warn"><i></i>Disabled</span>'}</dd></div>
+            <div><dt>Algorithm</dt><dd class="mono">${esc(enc.algorithm || 'none')}</dd></div>
+            <div><dt>Key source</dt><dd class="mono">${esc(enc.source || '—')} <small class="muted">${enc.source === 'file' ? '(generated; set DATA_ENCRYPTION_KEY for a stable key)' : ''}</small></dd></div>
+          </dl>
+          ${!enc.enabled ? `<div class="callout warn">Set <code>DATA_ENCRYPTION_KEY</code> (32-byte hex) and restart to encrypt stored session keys and cookies.</div>` : ''}
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div><h3>Block an IP / device</h3><p>Blocked addresses are rejected before anything else, even via proxy/VPN.</p></div>
+          </div>
+          <div class="field-grid">
+            <label class="field"><span>IP or CIDR</span><input id="blockIp" placeholder="203.0.113.40 or 10.0.0.0/8" spellcheck="false" autocomplete="off"></label>
+            <label class="field"><span>Note (optional)</span><input id="blockNote" placeholder="e.g. unknown scan" spellcheck="false" autocomplete="off"></label>
+          </div>
+          <div class="form-error hidden" id="blockError"></div>
+          <div class="card-actions">
+            <button class="btn primary" type="button" id="blockIpBtn">Block address</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div><h3>Blocked addresses</h3><p>${blockedIps.length} on the list.</p></div>
+            <button class="btn tiny ghost" type="button" id="refreshSecurity">Refresh</button>
+          </div>
+          ${blockedIps.length ? `<div class="table-wrap"><table class="table small">
+            <thead><tr><th>Address</th><th>Note</th><th class="right">Action</th></tr></thead>
+            <tbody>${blockedRows}</tbody>
+          </table></div>` : '<p class="muted">No addresses blocked.</p>'}
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div><h3>Security audit trail</h3><p>Unauthorized access, logins, IP and API-key events.</p></div>
+        </div>
+        ${events.length ? `<div class="table-wrap"><table class="table small">
+          <thead><tr><th>Time</th><th>Event</th><th>IP</th><th>Detail</th></tr></thead>
+          <tbody>${eventRows}</tbody>
+        </table></div>` : '<p class="muted">No security events recorded yet.</p>'}
+        <div class="callout warn" style="margin-top:14px">
+          <strong>Tip:</strong> The audit trail is also written to <code>data/security-audit.jsonl</code> for off-dashboard forensics. The <em>live</em> block above uses the real client IP, so it still matches even when the attacker rotates a VPN — as long as <code>TRUST_PROXY</code> is set to your proxy's client-IP header.
+        </div>
+      </div>
+    </div>
+  `;
+
+  // Wire up the block / unblock / refresh controls.
+  const blockIpBtn = $('#blockIpBtn');
+  blockIpBtn?.addEventListener('click', async () => {
+    const ip = $('#blockIp').value.trim();
+    const note = $('#blockNote').value.trim();
+    const errorBox = $('#blockError');
+    errorBox?.classList.add('hidden');
+    if (!ip) { errorBox.textContent = 'Enter an IP or CIDR.'; errorBox.classList.remove('hidden'); return; }
+    try {
+      const result = await api('/api/security/block', { method: 'POST', body: { ip, note } });
+      toast('Address blocked', 'success');
+      await loadSecurityData();
+    } catch (error) {
+      errorBox.textContent = error.message; errorBox.classList.remove('hidden');
+    }
+  });
+  $('#refreshSecurity')?.addEventListener('click', () => loadSecurityData());
+  $$('#view [data-action="unblock-ip"]')?.forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const ip = btn.dataset.ip;
+      try {
+        await api('/api/security/unblock', { method: 'POST', body: { ip } });
+        toast('Address unblocked', 'success');
+        await loadSecurityData();
+      } catch (error) { toast(error.message, 'error'); }
+    });
+  });
+
+  // Initial data load.
+  loadSecurityData();
+}
+
+async function loadSecurityData() {
+  try {
+    const data = await api('/api/security/events?limit=100');
+    // Stash security payload on state so re-render picks it up.
+    state.security = data;
+    if (state.page === 'security') renderSecurity();
+  } catch { /* dashboard not authenticated; ignore */ }
 }
 
 /* ------------------------------------------------------------
