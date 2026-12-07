@@ -399,12 +399,28 @@ function showLogin() {
   gate.classList.remove('hidden');
   gate.innerHTML = `
     <div class="auth-card">
-      <div class="auth-logo" aria-hidden="true">
-        <img src="/favicon.svg" width="38" height="38" alt="">
+      <div class="auth-card-top">
+        <div class="auth-logo" aria-hidden="true">
+          <img src="/favicon.svg" width="34" height="34" alt="">
+        </div>
+        <div class="auth-headline">
+          <span class="auth-badge"><span class="live-dot small"></span> Zelon Router · admin</span>
+          <h1>Unlock the dashboard</h1>
+          <p>Enter your <code>ADMIN_TOKEN</code> to manage the Claude pool, API keys and routing.</p>
+        </div>
       </div>
-      <span class="auth-badge"><span class="live-dot small"></span> Admin console</span>
-      <h1>Unlock Zelon Router</h1>
-      <p>Unlock the Zelon Router dashboard with your <code>ADMIN_TOKEN</code>.</p>
+
+      <div class="auth-live" id="authLive">
+        <div class="auth-live-head">
+          <span class="auth-live-title">OpenAI-compatible endpoint</span>
+          <button class="auth-live-refresh" id="authModelsRefresh" type="button" aria-label="Refresh models">Refresh</button>
+        </div>
+        <code class="auth-live-url" id="authLiveUrl">/v1/models …</code>
+        <div class="auth-live-list" id="authModelsList" aria-label="Available models">
+          <span class="auth-live-idle">Loading live model catalog…</span>
+        </div>
+      </div>
+
       <form class="auth-form" id="loginForm" autocomplete="on">
         <label class="auth-label" for="loginToken">Admin token</label>
         <div class="auth-input-wrap">
@@ -414,10 +430,13 @@ function showLogin() {
         <div class="auth-error hidden" id="loginError"></div>
         <button class="btn primary auth-submit" id="loginSubmit" type="submit">Unlock dashboard</button>
       </form>
+
       <div class="auth-note">
-        Your administrator sets this token on the router host.
+        Set by the router operator. Secrets are encrypted at rest; every login attempt is logged in the Security panel.
       </div>
     </div>`;
+
+  loadAuthModels();
 
   const form = $('#loginForm', gate);
   const input = $('#loginToken', gate);
@@ -482,6 +501,47 @@ function showLogin() {
       submit.textContent = 'Unlock dashboard';
     }
   });
+
+  const refreshBtn = $('#authModelsRefresh', gate);
+  if (refreshBtn) refreshBtn.addEventListener('click', () => loadAuthModels());
+}
+
+// Live model fetch point on the login page: pulls the public, OpenAI-compatible
+// /v1/models endpoint (no auth) and previews the available models.
+function loadAuthModels() {
+  const listEl = $('#authModelsList');
+  const urlEl = $('#authLiveUrl');
+  if (!listEl) return;
+  listEl.innerHTML = '<span class="auth-live-idle">Loading live model catalog…</span>';
+
+  const base = `${location.origin}/v1`;
+  if (urlEl) urlEl.textContent = `${location.host}/v1/chat/completions`;
+
+  fetch('/v1/models', { credentials: 'same-origin' })
+    .then((response) => response.json().catch(() => null))
+    .then((payload) => {
+      const models = Array.isArray(payload?.data) ? payload.data : [];
+      if (models.length === 0) {
+        listEl.innerHTML = '<span class="auth-live-idle">No models reported yet.</span>';
+        return;
+      }
+      const top = models.slice(0, 6);
+      listEl.innerHTML = top
+        .map(
+          (model) => `
+          <span class="auth-live-item" title="${esc(model.id)}">
+            <span class="auth-live-dot"></span>
+            <span class="auth-live-name">${esc(model.name || model.id)}</span>
+            ${model.efforts?.length ? `<span class="auth-live-effort">${esc(model.efforts.join(' · '))}</span>` : ''}
+          </span>`,
+        )
+        .join('') +
+        (models.length > 6 ? `<span class="auth-live-more">+${models.length - 6} more</span>` : '');
+      if (urlEl) urlEl.textContent = `${location.host}/v1`;
+    })
+    .catch(() => {
+      listEl.innerHTML = '<span class="auth-live-idle">Model catalog unavailable.</span>';
+    });
 }
 
 function renderSidebar() {
