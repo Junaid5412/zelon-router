@@ -102,6 +102,19 @@
       outline: none;
     }
 
+    /* Compact popup mode (opened by 'Sign in with browser' on a headless VPS):
+       a small centered card with no header/branding/footnotes. */
+    .remote-page.compact .remote-head,
+    .remote-page.compact .remote-foot { display: none; }
+    .remote-page.compact .remote-shell { padding: 14px; }
+    .remote-page.compact .remote-main { border-radius: 14px; }
+    .remote-page.compact .remote-toolbar { padding: 12px 14px; }
+    .remote-page.compact .remote-toolbar h1 { font-size: 14px; }
+    .remote-page.compact .remote-toolbar p { font-size: 10.5px; }
+    .remote-page.compact .remote-stage { min-height: 300px; }
+    .remote-page.compact .remote-stage img { max-height: 46vh; }
+    .remote-page.compact .remote-overlay p { font-size: 11px; max-width: 300px; }
+
     .remote-stage img:not([src]) {
       visibility: hidden;
     }
@@ -163,7 +176,7 @@
     }
   </style>
 </head>
-<body class="remote-page">
+<body class="remote-page" id="remotePage">
   <div class="remote-shell">
     <header class="remote-head">
       <div class="remote-brand">

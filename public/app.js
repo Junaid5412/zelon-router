@@ -1585,7 +1585,7 @@ function openBrowserLoginOptions(prefillName = '') {
   const remote = isRemoteDashboard();
   const featuredTitle = remote ? 'Live sign-in window' : 'Automatic browser window';
   const featuredBody = remote
-    ? 'Opens the router\u2019s sign-in window in a new live tab. Sign in and the session is captured and added to the pool automatically \u2014 no extension, no extra clicks.'
+    ? 'Opens the router\u2019s sign-in window in a small centered popup. Sign in and the session is captured and added to the pool automatically \u2014 no extension, no extra clicks.'
     : 'Opens a Claude sign-in window on this machine. Sign in and the session is captured and added to the pool automatically \u2014 no extension, no extra clicks.';
   const featuredNote = remote
     ? 'The router runs headless, so a native window can\u2019t be shown \u2014 this opens a small live sign-in window instead. A fresh temporary Chrome profile is used, so you can add several accounts in a row.'
@@ -1648,19 +1648,22 @@ function openBrowserLoginOptions(prefillName = '') {
 }
 
 function openRemoteLoginTab(prefillName = '') {
-  const query = prefillName
-    ? `?name=${encodeURIComponent(String(prefillName).trim())}`
-    : '';
-  // Open as a compact, centered popup window — the VPS equivalent of the local
-  // temporary sign-in window — instead of a full-size tab.
-  const width = 620;
-  const height = 780;
+  const params = new URLSearchParams();
+  if (String(prefillName).trim()) params.set('name', String(prefillName).trim());
+  params.set('compact', '1');
+  const url = `/remote-login.html?${params.toString()}`;
+  // Open as a compact, centered popup window (the VPS equivalent of the local
+  // temporary sign-in window) instead of a full-size tab. A real popup needs
+  // explicit width/height and correct coordinates; invalid feature tokens make
+  // the browser fall back to a normal tab.
+  const width = 460;
+  const height = 700;
   const left = Math.max(0, Math.round((window.screen.availWidth - width) / 2));
   const top = Math.max(0, Math.round((window.screen.availHeight - height) / 2));
-  const features = `popup=yes,width=${width},height=${height},left=${left},top=${top},menubar=no,toolbar=no,location=no,status=no`;
-  const tab = window.open(`/remote-login.html${query}`, '_blank', features);
-  if (!tab) {
-    toast('Allow pop-ups for this site to open the sign-in window.', 'error');
+  const features = `left=${left},top=${top},width=${width},height=${height},menubar=no,toolbar=no,location=no,status=no,scrollbars=yes,resizable=yes`;
+  const win = window.open(url, '_blank', features);
+  if (!win) {
+    toast('Allow pop-ups for this site to open the compact sign-in window.', 'error');
   }
 }
 
@@ -1682,7 +1685,7 @@ function isRemoteDashboard() {
 function openSignin(prefillName = '') {
   if (isRemoteDashboard()) {
     openRemoteLoginTab(prefillName);
-    toast('Router is headless — opening the live sign-in window in a small popup.', 'info');
+    toast('Router is headless — opening the compact sign-in window.', 'info');
     return;
   }
   startBrowserLoginFlow(prefillName);

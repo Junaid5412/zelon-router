@@ -13,6 +13,9 @@ const state = {
 };
 
 const name = new URLSearchParams(location.search).get('name') || '';
+// When opened as the compact VPS popup window, render a small centered card.
+const compact = new URLSearchParams(location.search).get('compact') === '1';
+if (compact) document.getElementById('remotePage')?.classList.add('compact');
 const badge = $('#statusBadge');
 const badgeText = $('#statusText');
 const overlay = $('#overlay');
