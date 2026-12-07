@@ -194,6 +194,7 @@ function statusBadge(account) {
     healthy: ['ok', 'Healthy'],
     cooldown: ['warn', 'Cooling'],
     reauth: ['err', 'Re-auth'],
+    access_denied: ['warn', 'Access denied'],
     unverified: ['warn', 'Unverified'],
     disabled: ['muted', 'Disabled'],
   };
@@ -685,9 +686,6 @@ function meterWidth(window) {
 }
 
 function accountUsageHTML(account) {
-  const windows = account.usage?.windows || [];
-  const cache = cacheSummary(account.cache);
-
   return `
     <div class="usage-account">
       <div class="usage-top">
@@ -697,26 +695,37 @@ function accountUsageHTML(account) {
             (account.usage ? account.usage.type || 'within limit' : 'no usage data'),
         )}</span>
       </div>
-      ${
-        windows.length
-          ? windows
-              .map(
-                (window) => `
-          <div class="usage-meter">
-            <div class="usage-meter-head">
-              <span>${esc(LIMIT_LABELS[window.key] || window.key)}</span>
-              <span>${esc(limitPercent(window))} · ${esc(fmtResetAt(window.resetsAt))}</span>
-            </div>
-            <div class="meter">
-              <span class="${limitTone(window)}" style="width:${meterWidth(window)}%"></span>
-            </div>
-          </div>`,
-              )
-              .join('')
-          : `<div class="usage-empty">Send one reply from this account to read its current Claude limits.</div>`
-      }
-      ${cache ? `<div class="usage-cache">${esc(cache)}</div>` : ''}
+      ${usageMetersHTML(account)}
+      ${(() => { const c = cacheSummary(account.cache); return c ? `<div class="usage-cache">${esc(c)}</div>` : ''; })()}
     </div>`;
+}
+
+function usageMetersHTML(account, { detail = false } = {}) {
+  const windows = account.usage?.windows || [];
+  const cache = cacheSummary(account.cache);
+  const empty = detail
+    ? `<div class="usage-empty">No usage data yet — Test just sent a one-word check to read this account's limits. If the meters are still empty, Claude has not returned limit windows for this account yet; send any message and the meters will populate.</div>`
+    : `<div class="usage-empty">No usage data yet — send one reply from this account to read its current Claude limits.</div>`;
+  return `
+    ${
+      windows.length
+        ? windows
+            .map(
+              (window) => `
+        <div class="usage-meter">
+          <div class="usage-meter-head">
+            <span>${esc(LIMIT_LABELS[window.key] || window.key)}</span>
+            <span>${esc(limitPercent(window))} · ${esc(fmtResetAt(window.resetsAt))}</span>
+          </div>
+          <div class="meter">
+            <span class="${limitTone(window)}" style="width:${meterWidth(window)}%"></span>
+          </div>
+        </div>`,
+            )
+            .join('')
+        : empty
+    }
+    ${cache ? `<div class="usage-cache">${esc(cache)}</div>` : ''}`;
 }
 
 function accountTokensHTML(account) {
@@ -1056,6 +1065,7 @@ function renderAccounts() {
     (account) =>
       account.status === 'cooldown' ||
       account.status === 'reauth' ||
+      account.status === 'access_denied' ||
       account.status === 'unverified',
   ).length;
   const disabled = data.accounts.filter((account) => account.status === 'disabled').length;
@@ -1071,12 +1081,12 @@ function renderAccounts() {
     <div class="page-head">
       <div>
         <h2>Connected accounts <span class="count-chip">${data.accounts.length}</span></h2>
-        <p>Sign in on Claude, then choose Send current session in the extension to connect that account.</p>
+        <p>Use <strong>Sign in with browser</strong> to open a Claude window and add the account automatically — or paste a sessionKey under Add account.</p>
       </div>
       <div class="head-actions">
         <button class="btn ghost" data-action="import-accounts">${ICON.upload} Import</button>
         <button class="btn ghost" data-action="export-accounts">${ICON.download} Export</button>
-        ${claudeLoginLink()}
+        <button class="btn ghost" data-action="browser-login" title="Open a Claude sign-in window; the account is captured and added automatically">${ICON.browser} Sign in with browser</button>
         <button class="btn primary" data-action="add-account">${ICON.plus} Add account</button>
       </div>
     </div>
@@ -1435,10 +1445,13 @@ function openAddAccount() {
     </div>
     <div class="login-alt">
       <div>
-        <strong>Sign in on your device</strong>
-        <span>After signing in, use Send current session in the extension. Your router verifies and saves the account.</span>
+        <strong>Sign in with browser</strong>
+        <span>Opens a Claude sign-in window — the account is captured and added automatically. No extension, no extra clicks.</span>
       </div>
-      ${claudeLoginLink()}
+      <div class="option-actions" style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn primary" id="openBrowserWindowBtn">Sign in with browser</button>
+        ${claudeLoginLink()}
+      </div>
     </div>
     <div class="connection-options"><button type="button" class="btn tiny ghost" id="browserLoginBtn">Other connection options</button></div>
     <div class="or-divider"><span>or paste a sessionKey</span></div>
@@ -1478,6 +1491,14 @@ function openAddAccount() {
           close();
           openBrowserLoginOptions(name);
         });
+        const openBrowserWindowBtn = $('#openBrowserWindowBtn', root);
+        if (openBrowserWindowBtn) {
+          openBrowserWindowBtn.addEventListener('click', () => {
+            const name = $('#addAccountForm [name="name"]', root)?.value || '';
+            close();
+            startBrowserLoginFlow(name);
+          });
+        }
         form.addEventListener('submit', async (event) => {
           event.preventDefault();
           const submit = $('#addAccountSubmit', root);
@@ -1572,10 +1593,19 @@ function openBrowserLoginOptions(prefillName = '') {
     </div>
     <div class="login-options">
       <div class="login-option featured">
-        <h3>Chrome extension</h3>
-        <p>Install the extension in the regular Chrome profile you use for this account. Set its router URL to your dashboard address.</p>
+        <h3>Automatic browser window</h3>
+        <p>Opens a Claude sign-in window on this machine. Sign in and the session is captured and added to the pool automatically — no extension, no extra clicks.</p>
         <div class="option-actions">
-          <a class="btn primary" href="/zelon-capture-extension.zip" download>Download extension</a>
+          <button class="btn primary" type="button" id="openBrowserWindow">Sign in with browser</button>
+        </div>
+        <small>Best when the router runs on your PC. A fresh temporary Chrome profile is used, so you can add several accounts in a row.</small>
+      </div>
+
+      <div class="login-option">
+        <h3>Chrome extension</h3>
+        <p>Uses the account already signed in to your regular browser. Good fallback for remote servers, or when the automatic window is blocked.</p>
+        <div class="option-actions">
+          <a class="btn ghost" href="/zelon-capture-extension.zip" download>Download extension</a>
           ${claudeLoginLink()}
         </div>
         <small>Unzip → <code>chrome://extensions</code> → Developer mode → Load unpacked. After signing in: extension icon → <strong>Send current session</strong>.</small>
@@ -1599,6 +1629,10 @@ function openBrowserLoginOptions(prefillName = '') {
         $('#openRemoteLogin', root).addEventListener('click', () => {
           close();
           openRemoteLoginTab(prefillName);
+        });
+        $('#openBrowserWindow', root).addEventListener('click', () => {
+          close();
+          startBrowserLoginFlow(prefillName);
         });
       },
     },
@@ -1776,6 +1810,41 @@ function startBrowserLoginFlow(prefillName = '') {
         })();
       },
     },
+  );
+}
+
+function openTestResult(result) {
+  const account = result.account || {};
+  const refreshed = result.usageRefreshed === true;
+  const subtitle = refreshed
+    ? 'Cookies refreshed · organization verified · models synced · usage pinged'
+    : 'Cookies refreshed · organization verified · models synced';
+  const orgs = Array.isArray(result.organizations) && result.organizations.length
+    ? result.organizations.map((o) => `${esc(o.name)} · ${esc(o.capabilities?.join(', ') || '')}`).join(' · ')
+    : '';
+  openModal(
+    `
+    <div class="modal-head">
+      <div>
+        <h2>Session test · ${esc(account.name || 'Claude account')}</h2>
+        <p>${esc(subtitle)}</p>
+      </div>
+      <button class="icon-btn" data-close aria-label="Close">${ICON.close}</button>
+    </div>
+    ${result.warning ? `<div class="callout warn" style="margin:0 0 14px">${esc(result.warning)}</div>` : ''}
+    ${orgs ? `<div class="small-empty" style="margin:0 0 14px">Organization · ${orgs}</div>` : ''}
+    <div class="usage-account">
+      <div class="usage-top">
+        <strong>Usage meters</strong>
+        <span class="pill subtle">${esc(account.usage?.representativeClaim?.replace('_', ' ') || (account.usage ? account.usage.type || 'within limit' : 'no usage data'))}</span>
+      </div>
+      ${usageMetersHTML(account, { detail: true })}
+    </div>
+    <div class="modal-actions">
+      <button class="btn ghost" type="button" data-close>Close</button>
+    </div>
+    `,
+    { wide: true },
   );
 }
 
@@ -2557,6 +2626,9 @@ async function handleAction(action, button) {
     case 'add-account':
       openAddAccount();
       return;
+    case 'browser-login':
+      startBrowserLoginFlow(String(button?.dataset?.name || ''));
+      return;
     case 'import-accounts':
       openImportAccounts();
       return;
@@ -2646,14 +2718,13 @@ async function handleAction(action, button) {
         const result = await api(`/api/accounts/${encodeURIComponent(id)}/test`, {
           method: 'POST',
         });
-        toast('Session verified · Claude cookies refreshed', 'success');
-        if (result.warning) toast(result.warning, 'warn');
+        await refresh();
+        openTestResult(result);
       } catch (error) {
         toast(error.message, 'error');
       } finally {
         button.classList.remove('loading');
         button.disabled = false;
-        await refresh();
       }
       return;
     }
