@@ -2193,6 +2193,58 @@ code {
   flex-shrink: 0;
 }
 
+.login-options {
+  display: grid;
+  gap: 12px;
+  padding: 18px 22px 6px;
+}
+
+.login-option {
+  padding: 16px;
+  border: 1px solid var(--line-soft);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.018);
+}
+
+.login-option.featured {
+  border-color: rgba(255, 176, 31, 0.24);
+  background:
+    radial-gradient(340px 160px at 0% 0%, rgba(255, 176, 31, 0.08), transparent 65%),
+    rgba(255, 176, 31, 0.025);
+}
+
+.login-option h3 {
+  margin: 7px 0 5px;
+  font-size: 14px;
+  font-weight: 630;
+  letter-spacing: -0.01em;
+}
+
+.login-option p {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.login-option small {
+  display: block;
+  margin-top: 9px;
+  color: var(--text-3);
+  font-size: 10.5px;
+}
+
+.login-option small strong {
+  color: var(--text-2);
+}
+
+.option-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
 .or-divider {
   display: flex;
   align-items: center;

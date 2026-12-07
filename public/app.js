@@ -1093,7 +1093,7 @@ function openAddAccount() {
         $('#browserLoginBtn', root).addEventListener('click', () => {
           const name = $('#addAccountForm [name="name"]', root)?.value || '';
           close();
-          openRemoteLoginTab(name);
+          openBrowserLoginOptions(name);
         });
         form.addEventListener('submit', async (event) => {
           event.preventDefault();
@@ -1171,6 +1171,55 @@ function openAddAccount() {
             toast('One or more sessions were saved without verification', 'warn');
           }
           await refresh();
+        });
+      },
+    },
+  );
+}
+
+function openBrowserLoginOptions(prefillName = '') {
+  openModal(
+    `
+    <div class="modal-head">
+      <div>
+        <h2>Browser login</h2>
+        <p>Choose the fast browser login or the remote server window.</p>
+      </div>
+      <button class="icon-btn" data-close aria-label="Close">✕</button>
+    </div>
+    <div class="login-options">
+      <div class="login-option featured">
+        <span class="eyebrow">Recommended · fast</span>
+        <h3>Sign in with your own Chrome</h3>
+        <p>No server CAPTCHA and no slow screen. Install the small capture extension once, sign in at claude.ai in your normal browser, then send the session to this router.</p>
+        <div class="option-actions">
+          <a class="btn primary" href="https://github.com/Junaid5412/zelon-router/tree/main/extension" target="_blank" rel="noreferrer">Get extension</a>
+          <button class="btn ghost" type="button" id="openClaudeLogin">Open Claude login</button>
+        </div>
+        <small>After signing in: extension icon → <strong>Send current session</strong>.</small>
+      </div>
+
+      <div class="login-option">
+        <h3>Remote server window</h3>
+        <p>Uses the Chrome running on the router, shown in a new tab. Nothing to install, but Cloudflare may ask for a CAPTCHA and input is slower.</p>
+        <div class="option-actions">
+          <button class="btn ghost" type="button" id="openRemoteLogin">Open remote login tab</button>
+        </div>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn ghost" type="button" data-close>Close</button>
+    </div>
+  `,
+    {
+      wide: true,
+      onMount({ root, close }) {
+        $('#openClaudeLogin', root).addEventListener('click', () => {
+          window.open('https://claude.ai/login', '_blank');
+        });
+        $('#openRemoteLogin', root).addEventListener('click', () => {
+          close();
+          openRemoteLoginTab(prefillName);
         });
       },
     },
@@ -2127,7 +2176,7 @@ async function handleAction(action, button) {
       openAddAccount();
       return;
     case 'browser-login':
-      openRemoteLoginTab();
+      openBrowserLoginOptions();
       return;
     case 'create-key':
       openCreateKey();

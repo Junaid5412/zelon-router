@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Zelon Router Capture</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0a0c11;
+      --panel: #11151e;
+      --line: #232a39;
+      --text: #eef1f7;
+      --muted: #8d96a9;
+      --amber: #ffb01f;
+      --green: #3ddc97;
+      --red: #ff5f6d;
+    }
+    * { box-sizing: border-box; }
+    body {
+      width: 340px;
+      margin: 0;
+      padding: 14px;
+      background: radial-gradient(400px 200px at 0% 0%, rgba(255,176,31,.1), transparent 70%), var(--bg);
+      color: var(--text);
+      font: 12px/1.5 "Segoe UI", system-ui, sans-serif;
+    }
+    .head { display: flex; align-items: center; gap: 9px; margin-bottom: 12px; }
+    .mark {
+      display: grid; place-items: center; width: 34px; height: 34px;
+      border-radius: 9px; background: linear-gradient(135deg, #ffcb57, #ff7a1a);
+      color: #12141a; font-weight: 800; font-size: 15px;
+    }
+    .head strong { display: block; font-size: 13px; }
+    .head span { display: block; color: var(--muted); font-size: 10px; }
+    .status {
+      padding: 9px 11px; margin-bottom: 12px; border: 1px solid var(--line);
+      border-radius: 8px; background: rgba(255,255,255,.025); color: var(--muted);
+      font-size: 11px; line-height: 1.5;
+    }
+    .status.ok { border-color: rgba(61,220,151,.3); color: #9bf0ca; }
+    .status.err { border-color: rgba(255,95,109,.3); color: #ffb3b8; }
+    button, .linkbtn {
+      display: block; width: 100%; padding: 9px 11px; margin-top: 8px;
+      border-radius: 8px; border: 1px solid var(--line); background: rgba(255,255,255,.035);
+      color: var(--text); font: inherit; font-size: 11.5px; text-align: center;
+      cursor: pointer; text-decoration: none;
+    }
+    button:hover, .linkbtn:hover { border-color: #303949; background: rgba(255,255,255,.06); }
+    button.primary {
+      background: linear-gradient(180deg, #ffc44d, #ffb01f); color: #1a1206;
+      border-color: rgba(255,203,87,.7); font-weight: 650;
+    }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+    .linkbtn { background: transparent; border: 0; color: var(--muted); margin-top: 10px; }
+    .linkbtn:hover { color: var(--amber); background: transparent; }
+    .foot { margin-top: 10px; color: var(--muted); font-size: 9.5px; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <div class="head">
+    <div class="mark">Z</div>
+    <div>
+      <strong>Zelon Capture</strong>
+      <span>Claude session → your router</span>
+    </div>
+  </div>
+
+  <div class="status" id="status">Checking settings…</div>
+
+  <button type="button" id="openClaude">Open Claude login</button>
+  <button type="button" class="primary" id="capture">Send current session</button>
+  <button type="button" class="linkbtn" id="settings">Extension settings</button>
+
+  <div class="foot">
+    Sign in at claude.ai in a normal Chrome tab, then click “Send current session”. The router verifies the account and captures its Cloudflare cookies.
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

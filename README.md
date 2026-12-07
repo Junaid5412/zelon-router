@@ -30,19 +30,26 @@ A local web dashboard that pools multiple free **claude.ai** accounts behind **o
    npm start
    ```
 2. Open **http://localhost:9099**
-3. Go to **Accounts → Browser login** (or **Add account** to paste a `sessionKey`)
+3. Go to **Accounts → Browser login** (fast extension login), or paste a `sessionKey`
 4. Go to **API Keys → Create key**
 5. Point any OpenAI client at `http://localhost:9099/v1`
 
 The server binds to `127.0.0.1` only by default. Data is stored in `data/db.json`.
 
-## One-click browser login
+## Fast browser login (recommended)
 
-1. Open **Accounts → Browser login** (or **Add account → Open login tab**).
-2. A **new tab** opens with a live view of a temporary Chrome window running on the router. This works on a headless VPS too.
-3. Click inside the view, then type/sign in to Claude. The router watches the real browser and detects the `sessionKey` **and the Cloudflare cookies** automatically.
-4. It verifies the session, adds the account, and closes the temporary browser.
-5. Repeat for each account — every login gets a fresh profile, so accounts never mix.
+The capture extension signs in with your **own Chrome**, so there is no server CAPTCHA and no slow remote screen.
+
+1. Install the extension once: download the repo, open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select the `extension` folder.
+2. Open the extension → **Extension settings**, enter your router URL (no `/v1`) and `ADMIN_TOKEN`, then **Save & test**.
+3. Click **Open Claude login** and sign in normally.
+4. Click the extension icon → **Send current session**. The router verifies the account, stores its cookies, and syncs models.
+
+The extension uses Chrome’s cookie API to read the HttpOnly `sessionKey`. Credentials stay in your Chrome profile.
+
+### Remote server login (fallback)
+
+**Accounts → Browser login → Remote server tab** opens a live view of the Chrome running on the router. It needs no extension, but Cloudflare may show a CAPTCHA and input is slower. Solve the CAPTCHA there once and the router captures the session automatically.
 
 The Cloudflare cookies are what let server-side requests behave like a normal browser and avoid the “429 Rate limited” loop. When you add an account by pasting a `sessionKey`, a small Chrome window briefly opens to capture them too. Press **Test** on an account at any time to refresh the session and its Cloudflare cookies.
 
@@ -281,7 +288,8 @@ If the shared network has a different name, check `docker network ls` and update
 | Symptom | Fix |
 | --- | --- |
 | `Port 9099 is already in use` | Run with `PORT=9100 npm start` or stop the other process |
-| Browser login tab does not open | Allow pop-ups for the dashboard; the live screen needs Chrome/Chromium on the server (`BROWSER_PATH`). Paste a `sessionKey` as fallback. |
+| Browser login tab does not open | Allow pop-ups for the dashboard. The remote screen needs Chrome/Chromium on the server (`BROWSER_PATH`); the extension path does not. |
+| Remote login shows Cloudflare CAPTCHA / is slow | Use the **capture extension** instead; it logs in with your normal browser. |
 | Browser login says “already connected” | That Claude account is already in the pool — remove the old entry first |
 | `Claude returned HTTP 403` / Cloudflare | Network/IP blocked; retry or use another connection |
 | `HTTP 429 — Rate limited` | Click **Test** on the account to refresh its Cloudflare cookies; add another account if Claude's message quota is actually exhausted |
@@ -303,11 +311,12 @@ claude-router/
 │  ├─ router.js           account selection, cooldowns, stats
 │  ├─ chat.js             OpenAI messages → Claude prompt; failover
 │  ├─ api.js              dashboard + OpenAI handlers
-│  ├─ browser-login.js    temporary Chrome + cookie capture
+│  ├─ browser-login.js    temporary Chrome, remote frames, cookie capture
 │  ├─ store.js            JSON persistence (data/db.json)
 │  ├─ models.js           live catalog, model + effort resolution
 │  ├─ http.js             JSON/SSE helpers
 │  └─ util.js             shared helpers
+├─ extension/             Chrome capture extension (fast login)
 ├─ public/                dashboard (vanilla HTML/CSS/JS)
 ├─ data/                  created on first run
 └─ Start Zelon Router.bat

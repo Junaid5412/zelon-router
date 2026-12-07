@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Zelon Capture settings</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #07090d;
+      --panel: #11151e;
+      --line: #232a39;
+      --text: #eef1f7;
+      --muted: #8d96a9;
+      --amber: #ffb01f;
+      --green: #3ddc97;
+      --red: #ff5f6d;
+      --mono: ui-monospace, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      padding: 40px 20px;
+      background:
+        radial-gradient(700px 400px at 10% 0%, rgba(255,176,31,.1), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      font: 14px/1.55 "Segoe UI", system-ui, sans-serif;
+    }
+    .wrap { max-width: 560px; margin: 0 auto; }
+    .head { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
+    .mark {
+      display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px;
+      background: linear-gradient(135deg, #ffcb57, #ff7a1a); color: #12141a;
+      font-weight: 800; font-size: 18px;
+    }
+    h1 { margin: 0; font-size: 19px; letter-spacing: -.02em; }
+    .head p { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+    .card {
+      padding: 22px; border: 1px solid var(--line); border-radius: 16px;
+      background: linear-gradient(180deg, rgba(20,24,33,.95), rgba(12,15,21,.97));
+      box-shadow: 0 24px 60px rgba(0,0,0,.35);
+    }
+    label { display: block; margin-bottom: 14px; }
+    label span { display: block; margin-bottom: 6px; color: #c3cad8; font-size: 12px; }
+    input {
+      width: 100%; padding: 10px 12px; border: 1px solid var(--line);
+      border-radius: 9px; background: #0a0e15; color: var(--text);
+      font: inherit; font-size: 13px; outline: none;
+    }
+    input:focus { border-color: rgba(255,176,31,.5); box-shadow: 0 0 0 3px rgba(255,176,31,.08); }
+    .hint { margin: 4px 0 0; color: var(--muted); font-size: 10.5px; line-height: 1.5; }
+    .actions { display: flex; gap: 9px; margin-top: 18px; }
+    button {
+      padding: 10px 15px; border: 1px solid var(--line); border-radius: 9px;
+      background: rgba(255,255,255,.035); color: var(--text);
+      font: inherit; font-size: 12.5px; cursor: pointer;
+    }
+    button.primary {
+      background: linear-gradient(180deg, #ffc44d, #ffb01f); color: #1a1206;
+      border-color: rgba(255,203,87,.7); font-weight: 650;
+    }
+    .status { margin-top: 16px; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--line); color: var(--muted); font-size: 11.5px; }
+    .status.ok { border-color: rgba(61,220,151,.3); color: #9bf0ca; }
+    .status.err { border-color: rgba(255,95,109,.3); color: #ffb3b8; }
+    code { font-family: var(--mono); font-size: .92em; color: #ffd98a; }
+    .steps { margin: 16px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: 11px; }
+    .steps li { margin-top: 6px; padding-left: 16px; position: relative; }
+    .steps li::before { content: "·"; position: absolute; left: 4px; color: var(--amber); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="head">
+      <div class="mark">Z</div>
+      <div>
+        <h1>Zelon Capture settings</h1>
+        <p>One-time setup for the current Chrome profile.</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <label>
+        <span>Router URL</span>
+        <input id="routerUrl" type="url" placeholder="https://claude.khanhub.site" spellcheck="false">
+        <p class="hint">Dashboard base URL. Do not add <code>/v1</code>.</p>
+      </label>
+
+      <label>
+        <span>ADMIN_TOKEN</span>
+        <input id="adminToken" type="password" placeholder="Your dashboard admin token" spellcheck="false">
+        <p class="hint">Same value as the container’s <code>ADMIN_TOKEN</code>.</p>
+      </label>
+
+      <label>
+        <span>Account label (optional)</span>
+        <input id="accountName" type="text" placeholder="Claude account 1" maxlength="60">
+      </label>
+
+      <div class="actions">
+        <button class="primary" type="button" id="save">Save &amp; test</button>
+        <button type="button" id="clear">Clear</button>
+      </div>
+
+      <div class="status" id="status">Settings are stored only in this Chrome profile.</div>
+
+      <ul class="steps">
+        <li>Sign in to claude.ai in a normal tab.</li>
+        <li>Click the Zelon Capture icon → Send current session.</li>
+        <li>The router adds the account and captures Cloudflare cookies.</li>
+      </ul>
+    </div>
+  </div>
+
+  <script src="options.js"></script>
+</body>
+</html>
