@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "Zelon Router Capture",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Send a logged-in Claude session to your Zelon Router.",
-  "permissions": ["cookies", "storage", "scripting", "tabs"],
+  "permissions": ["cookies", "storage"],
   "host_permissions": ["https://claude.ai/*"],
   "optional_host_permissions": ["https://*/*", "http://*/*"],
   "action": {

@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Zelon Capture settings</title>
   <style>
     :root {
@@ -12,7 +13,7 @@
       --line: #232a39;
       --text: #eef1f7;
       --muted: #8d96a9;
-      --amber: #ffb01f;
+      --amber: #8be9ce;
       --green: #3ddc97;
       --red: #ff5f6d;
       --mono: ui-monospace, Consolas, monospace;
@@ -23,7 +24,7 @@
       min-height: 100vh;
       padding: 40px 20px;
       background:
-        radial-gradient(700px 400px at 10% 0%, rgba(255,176,31,.1), transparent 60%),
+        radial-gradient(700px 400px at 10% 0%, rgba(110,229,194,.1), transparent 60%),
         var(--bg);
       color: var(--text);
       font: 14px/1.55 "Segoe UI", system-ui, sans-serif;
@@ -32,7 +33,7 @@
     .head { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
     .mark {
       display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px;
-      background: linear-gradient(135deg, #ffcb57, #ff7a1a); color: #12141a;
+      background: linear-gradient(135deg, #acf5df, #57c7a9); color: #12141a;
       font-weight: 800; font-size: 18px;
     }
     h1 { margin: 0; font-size: 19px; letter-spacing: -.02em; }
@@ -49,7 +50,7 @@
       border-radius: 9px; background: #0a0e15; color: var(--text);
       font: inherit; font-size: 13px; outline: none;
     }
-    input:focus { border-color: rgba(255,176,31,.5); box-shadow: 0 0 0 3px rgba(255,176,31,.08); }
+    input:focus { border-color: rgba(110,229,194,.5); box-shadow: 0 0 0 3px rgba(110,229,194,.08); }
     .hint { margin: 4px 0 0; color: var(--muted); font-size: 10.5px; line-height: 1.5; }
     .actions { display: flex; gap: 9px; margin-top: 18px; }
     button {
@@ -58,8 +59,8 @@
       font: inherit; font-size: 12.5px; cursor: pointer;
     }
     button.primary {
-      background: linear-gradient(180deg, #ffc44d, #ffb01f); color: #1a1206;
-      border-color: rgba(255,203,87,.7); font-weight: 650;
+      background: linear-gradient(180deg, #a9f4de, #8be9ce); color: #1a1206;
+      border-color: rgba(110,229,194,.7); font-weight: 650;
     }
     .status { margin-top: 16px; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--line); color: var(--muted); font-size: 11.5px; }
     .status.ok { border-color: rgba(61,220,151,.3); color: #9bf0ca; }
@@ -83,7 +84,7 @@
     <div class="card">
       <label>
         <span>Router URL</span>
-        <input id="routerUrl" type="url" placeholder="https://claude.khanhub.site" spellcheck="false">
+        <input id="routerUrl" type="url" placeholder="https://router.example.com" spellcheck="false">
         <p class="hint">Dashboard base URL. Do not add <code>/v1</code>.</p>
       </label>
 

@@ -12,7 +12,7 @@ A local web dashboard that pools multiple free **claude.ai** accounts behind **o
 - Automatic retry for transient rate limits, 24h hold on expired sessions, live logs
 - Import/export all accounts or hand-picked accounts (JSON backup with secrets)
 - Estimated input/output/cache token counters per account, per request, and in logs
-- API keys, an in-browser playground, traffic chart, and dark 9router-style UI
+- API keys, an in-browser playground, traffic chart, and a responsive routing console
 - Desktop tables and mobile card layouts across every page
 
 > This talks to the unofficial Claude web API. Use accounts you own. It can break whenever Anthropic changes the website, and free plans have message limits.
@@ -33,26 +33,28 @@ A local web dashboard that pools multiple free **claude.ai** accounts behind **o
    npm start
    ```
 2. Open **http://localhost:9099**
-3. Go to **Accounts → Browser login** (fast extension login), or paste a `sessionKey`
+3. Open **Accounts → Log in to Claude**. Once signed in, use **Send current session** in the extension, or open **Add account** to enter a session key you already have.
 4. Go to **API Keys → Create key**
 5. Point any OpenAI client at `http://localhost:9099/v1`
+
+For Android, open the router’s HTTPS address in a browser and use the menu button to switch sections. The desktop sidebar can collapse to icons.
 
 The server binds to `127.0.0.1` only by default. Data is stored in `data/db.json`.
 
 ## Fast browser login (recommended)
 
-The capture extension signs in with your **own Chrome**, so there is no server CAPTCHA and no slow remote screen.
+Sign in on Claude in the Chrome profile belonging to the account you want to share. The extension only operates on the active Claude tab in a regular window.
 
-1. Install the extension once: in the dashboard click **Browser login → Download extension**, unzip it, open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select the unzipped folder.
+1. Download the extension under **Accounts → Add account → Other connection options**, unzip it, open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select the unzipped folder.
 2. Open the extension → **Extension settings**, enter your router URL (no `/v1`) and `ADMIN_TOKEN`, then **Save & test**.
-3. Click **Open Claude login** and sign in normally.
-4. Click the extension icon → **Send current session**. The router verifies the account, stores its cookies, and syncs models.
+3. Click **Accounts → Log in to Claude** to open the official sign-in page in a new tab on your device.
+4. Click the extension icon → **Send current session**. The router verifies the session key, stores it, and syncs models.
 
-The extension uses Chrome’s cookie API to read the HttpOnly `sessionKey`. Credentials stay in your Chrome profile.
+The extension uses Chrome’s cookie API to read the HttpOnly `sessionKey`. The transfer includes the session key and optional label. Use a separate regular Chrome profile for each account. Incognito sharing is blocked.
 
 ### Remote server login (fallback)
 
-**Accounts → Browser login → Remote server tab** opens a live view of the Chrome running on the router. It needs no extension, but Cloudflare may show a CAPTCHA and input is slower. Solve the CAPTCHA there once and the router captures the session automatically.
+**Accounts → Add account → Other connection options → Open remote login tab** opens a live view of the Chrome running on the router. This existing option depends on the remote browser being able to complete Claude's sign-in checks.
 
 The Cloudflare cookies are what let server-side requests behave like a normal browser and avoid the “429 Rate limited” loop. When you add an account by pasting a `sessionKey`, a small Chrome window briefly opens to capture them too. Press **Test** on an account at any time to refresh the session and its Cloudflare cookies.
 
@@ -64,6 +66,7 @@ Claude reports its limit windows inside each completion stream. The router captu
 
 Conversation reuse and caching (on by default):
 
+- Conversation reuse is isolated by client API key and separated from Playground sessions. After upgrading from an unscoped cache, the first request starts a fresh conversation. Clients should send their existing message history on that request.
 - The router keeps a Claude conversation per account + session and sends only the **new turn**, reusing the prior conversation and its prompt cache. This is what gives long conversations without re-sending the whole transcript every time.
 - Pass **`X-Session-Id`** (header) or **`user` / `session_id`** (JSON body) for stateless clients. Without one, the router derives a stable key from the system prompt + first user message; clients that send full history still reuse correctly.
 - Sessions stick to the account that owns their conversation, even across round-robin. If that account is cooling, the request fails over and the full `messages` history is rebuilt for the new account, so context is preserved for normal OpenAI clients.
@@ -205,7 +208,7 @@ If login fails:
 
 - Check the container’s actual value: `docker exec zelon-router printenv ADMIN_TOKEN`.
 - Recreate the container after changing the environment; restarting alone may keep the old value.
-- If `ADMIN_TOKEN` was never configured in Compose, the fallback is `change-me`.
+- Compose requires a private `ADMIN_TOKEN`. Generate one with `node -p "require('node:crypto').randomBytes(32).toString('hex')"`.
 - Clear the site cookie or press **Lock** after changing the token.
 
 ## Configuration
@@ -214,14 +217,14 @@ If login fails:
 | --- | --- | --- |
 | `PORT` | `9099` | HTTP port |
 | `HOST` | `127.0.0.1` | Bind address; use `0.0.0.0` to expose on LAN |
-| `ADMIN_TOKEN` | *(empty)* | If set, the dashboard shows a login screen and admin API requires it |
+| `ADMIN_TOKEN` | *(empty)* | Required for network listeners and Compose. Enables dashboard login and requires a client key for chat completions |
 | `BROWSER_PATH` | auto-detect | Chrome/Edge/Brave executable for one-click login |
 
 Examples (PowerShell):
 
 ```powershell
 $env:PORT=9100; npm start
-$env:HOST="0.0.0.0"; $env:ADMIN_TOKEN="change-me"; npm start
+$env:HOST="0.0.0.0"; $env:ADMIN_TOKEN=(node -p "require('node:crypto').randomBytes(32).toString('hex')"); npm start
 ```
 
 ## How routing works
@@ -238,7 +241,7 @@ Use **Test** to re-verify a session and clear its cooldown. Temporary conversati
 ## Security & limitations
 
 - `data/db.json` stores session cookies **in plaintext**. Keep the folder private; add `data/` to backups carefully.
-- The API is **open while zero API keys exist**. Create a key before setting `HOST=0.0.0.0`.
+- Loopback development without an admin token allows keyless requests. With an admin token, chat completions require a client key even when the key list is empty.
 - These are web sessions, not the paid Anthropic API. Anthropic may rate-limit, expire, or flag accounts.
 - Node’s TLS fingerprint can trigger Cloudflare (`HTTP 403`). If every account fails right after adding, try another network or run locally on a residential connection.
 - No tool/function calling, no image input, no exact system-prompt semantics — text is embedded into the prompt.
@@ -255,6 +258,8 @@ This is a **long-running Node.js 22+ app**, not a PHP site. It needs a persisten
 - Capacity: 2 devices and 2 concurrent users are trivial for a small VPS. Claude’s message windows/limits are the real bottleneck, not the server.
 
 ## Docker / Hostinger Docker Manager
+
+For device-based sign-in, configure the extension with the public HTTPS address of the Hostinger dashboard. After you confirm the transfer and the router verifies the account, the router saves it under `/app/data`. Keep the Compose data volume attached when recreating the container. A regular Claude tab cannot send its sign-in result to the VPS on its own.
 
 The repo ships a production Docker image with Chromium + Xvfb, so browser login and Cloudflare cookie refresh work on a headless server.
 
@@ -273,7 +278,7 @@ The repo ships a production Docker image with Chromium + Xvfb, so browser login 
 3. **Deploy in Hostinger Docker Manager**
    - Create a **Compose** project and paste `docker-compose.image.yml`; only replace `ADMIN_TOKEN` (the public image is `ghcr.io/junaid5412/zelon-router:latest`).
    - If Docker Manager supports building from a Git repo, use `docker-compose.yml` instead.
-   - Set `ADMIN_TOKEN` in the Docker Manager environment or a local `.env` file (copy `.env.example`). The compose default is `change-me`.
+   - Set `ADMIN_TOKEN` in the Docker Manager environment or a local `.env` file (copy `.env.example`). Set the value before starting Compose.
    - Keep the volume `./data:/app/data` persistent. Do not recreate it on deploy.
    - Publish port `9099`; use Hostinger’s domain/reverse proxy or Cloudflare with HTTPS.
    - Verify inside the container: `docker exec zelon-router printenv ADMIN_TOKEN`.
@@ -305,7 +310,7 @@ If the shared network has a different name, check `docker network ls` and update
 | Browser login says “already connected” | That Claude account is already in the pool — remove the old entry first |
 | `Claude returned HTTP 403` / Cloudflare | Network/IP blocked; retry or use another connection |
 | `HTTP 429 — Rate limited` | Click **Test** on the account to refresh its Cloudflare cookies; add another account if Claude's message quota is actually exhausted |
-| Login screen rejects the token | Run `docker exec zelon-router printenv ADMIN_TOKEN`; rebuild/recreate after changing it. If unset in compose, the default is `change-me`. |
+| Login screen rejects the token | Run `docker exec zelon-router printenv ADMIN_TOKEN`; rebuild/recreate after changing it. Compose requires an explicit token. |
 | Dashboard loads but API calls return 401 | Clear the site cookies / press **Lock**, then sign in again with the current token. |
 | Model missing from the picker | Press **Settings → Sync now**; the model may be Pro-only on that account |
 | `HTTP 401` / session expired | Copy a fresh `sessionKey` and press **Test** |

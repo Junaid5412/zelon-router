@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Zelon Router Capture</title>
   <style>
     :root {
@@ -11,23 +12,24 @@
       --line: #232a39;
       --text: #eef1f7;
       --muted: #8d96a9;
-      --amber: #ffb01f;
+      --amber: #8be9ce;
       --green: #3ddc97;
       --red: #ff5f6d;
     }
     * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
     body {
       width: 340px;
       margin: 0;
       padding: 14px;
-      background: radial-gradient(400px 200px at 0% 0%, rgba(255,176,31,.1), transparent 70%), var(--bg);
+      background: radial-gradient(400px 200px at 0% 0%, rgba(110,229,194,.1), transparent 70%), var(--bg);
       color: var(--text);
       font: 12px/1.5 "Segoe UI", system-ui, sans-serif;
     }
     .head { display: flex; align-items: center; gap: 9px; margin-bottom: 12px; }
     .mark {
       display: grid; place-items: center; width: 34px; height: 34px;
-      border-radius: 9px; background: linear-gradient(135deg, #ffcb57, #ff7a1a);
+      border-radius: 9px; background: linear-gradient(135deg, #acf5df, #57c7a9);
       color: #12141a; font-weight: 800; font-size: 15px;
     }
     .head strong { display: block; font-size: 13px; }
@@ -47,8 +49,8 @@
     }
     button:hover, .linkbtn:hover { border-color: #303949; background: rgba(255,255,255,.06); }
     button.primary {
-      background: linear-gradient(180deg, #ffc44d, #ffb01f); color: #1a1206;
-      border-color: rgba(255,203,87,.7); font-weight: 650;
+      background: linear-gradient(180deg, #a9f4de, #8be9ce); color: #1a1206;
+      border-color: rgba(110,229,194,.7); font-weight: 650;
     }
     button:disabled { opacity: .55; cursor: not-allowed; }
     .linkbtn { background: transparent; border: 0; color: var(--muted); margin-top: 10px; }
@@ -68,11 +70,12 @@
   <div class="status" id="status">Checking settings…</div>
 
   <button type="button" id="openClaude">Open Claude login</button>
-  <button type="button" class="primary" id="capture">Send current session</button>
+  <button type="button" class="primary" id="capture" disabled>Send current session</button>
+  <a class="linkbtn" id="dashboard" target="_blank" rel="noopener noreferrer" hidden>Open dashboard</a>
   <button type="button" class="linkbtn" id="settings">Extension settings</button>
 
   <div class="foot">
-    Sign in at claude.ai in a normal Chrome tab, then click “Send current session”. The router verifies the account and captures its Cloudflare cookies.
+    For multiple accounts, use a separate Chrome profile for each one. Normal tabs in the same profile share a Claude sign-in.
   </div>
 
   <script src="popup.js"></script>

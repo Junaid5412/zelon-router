@@ -2,6 +2,7 @@ const $ = (selector) => document.querySelector(selector);
 
 const statusBox = $('#status');
 const captureButton = $('#capture');
+const dashboardLink = $('#dashboard');
 
 function setStatus(message, tone = '') {
   statusBox.textContent = message;
@@ -10,7 +11,7 @@ function setStatus(message, tone = '') {
 
 async function getSettings() {
   return chrome.storage.local.get({
-    routerUrl: 'https://claude.khanhub.site',
+    routerUrl: '',
     adminToken: '',
     accountName: '',
   });
@@ -37,75 +38,57 @@ async function ensurePermission(routerUrl) {
   return true;
 }
 
-async function findClaudeTab() {
-  const tabs = await chrome.tabs.query({ url: 'https://claude.ai/*' });
-  if (!tabs.length) return null;
-  const active = tabs.find((tab) => tab.active);
-  return active || tabs[tabs.length - 1];
-}
-
-async function getTabUserAgent(tabId) {
-  try {
-    const results = await chrome.scripting.executeScript({
-      target: { tabId },
-      func: () => navigator.userAgent,
-    });
-    return results?.[0]?.result || navigator.userAgent;
-  } catch {
-    return navigator.userAgent;
+async function requireActiveClaudeTab() {
+  const currentWindow = await chrome.windows.getCurrent();
+  if (currentWindow.incognito || chrome.extension.inIncognitoContext) {
+    throw new Error('Session sharing is disabled in incognito. Use a separate Chrome profile for your other account.');
   }
+  const [tab] = await chrome.tabs.query({ active: true, windowId: currentWindow.id });
+  if (!tab || tab.windowId !== currentWindow.id || tab.incognito !== false ||
+      !tab.url || new URL(tab.url).origin !== 'https://claude.ai' || tab.pendingUrl) {
+    throw new Error('Open the extension on the Claude tab that shows the account you want to connect.');
+  }
+  return tab;
 }
 
 async function captureSession() {
-  const settings = await getSettings();
-  const routerUrl = normalizeRouter(settings.routerUrl);
-
-  if (!routerUrl || !settings.adminToken) {
-    setStatus('Open extension settings and add the router URL + ADMIN_TOKEN.', 'err');
-    return;
-  }
-
+  if (captureButton.disabled || captureButton.hidden) return;
   captureButton.disabled = true;
-  setStatus('Reading Claude cookies…');
 
   try {
-    await ensurePermission(routerUrl);
-
-    const tab = await findClaudeTab();
-    if (!tab) {
-      await chrome.tabs.create({ url: 'https://claude.ai/login' });
-      setStatus('Claude login opened. Sign in, then click Send current session again.');
-      return;
+    const tab = await requireActiveClaudeTab();
+    const settings = await getSettings();
+    const routerUrl = normalizeRouter(settings.routerUrl);
+    if (!routerUrl || !settings.adminToken) {
+      throw new Error('Open extension settings and add the router URL and admin token.');
     }
-
-    const cookies = await chrome.cookies.getAll({ domain: 'claude.ai' });
-    const session = cookies.find((cookie) => cookie.name === 'sessionKey');
+    await ensurePermission(routerUrl);
+    setStatus('Checking the current profile…');
+    const sessions = await chrome.cookies.getAll({ url: 'https://claude.ai/', name: 'sessionKey' });
+    if (sessions.length > 1) {
+      throw new Error('This profile has conflicting Claude sessions. Use a separate browser profile for each account.');
+    }
+    const [session] = sessions;
     if (!session?.value) {
       setStatus('No Claude session found. Sign in at claude.ai in this browser first.', 'err');
       return;
     }
 
-    const jar = {};
-    for (const cookie of cookies) {
-      if (!cookie.name || cookie.name === 'sessionKey' || typeof cookie.value !== 'string') {
-        continue;
-      }
-      jar[cookie.name] = cookie.value;
+    const selected = await requireActiveClaudeTab();
+    if (tab.id !== selected.id || tab.windowId !== selected.windowId) {
+      throw new Error('The selected tab changed. Open the extension again on the intended Claude tab.');
     }
-
-    const userAgent = await getTabUserAgent(tab.id);
     setStatus('Sending session to the router…');
 
     const response = await fetch(`${routerUrl}/api/accounts/import-browser`, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         'content-type': 'application/json',
         'x-admin-token': settings.adminToken,
       },
       body: JSON.stringify({
         sessionKey: session.value,
-        cookies: jar,
-        userAgent,
         name: settings.accountName,
       }),
     });
@@ -120,13 +103,12 @@ async function captureSession() {
       `Connected: ${account?.name || 'Claude account'}. You can close this popup.`,
       'ok',
     );
-    captureButton.textContent = 'Open dashboard';
-    captureButton.disabled = false;
-    captureButton.onclick = () => {
-      chrome.tabs.create({ url: `${routerUrl}/` });
-    };
+    captureButton.hidden = true;
+    dashboardLink.href = routerUrl + '/';
+    dashboardLink.hidden = false;
   } catch (error) {
     setStatus(error.message || 'Could not send the session.', 'err');
+  } finally {
     captureButton.disabled = false;
   }
 }
@@ -140,11 +122,18 @@ captureButton.addEventListener('click', captureSession);
 
 $('#settings').addEventListener('click', () => chrome.runtime.openOptionsPage());
 
-getSettings().then((settings) => {
+async function initialize() {
+  await requireActiveClaudeTab();
+  const settings = await getSettings();
   const routerUrl = normalizeRouter(settings.routerUrl);
   if (!routerUrl || !settings.adminToken) {
     setStatus('Set your router URL and ADMIN_TOKEN in extension settings.', 'err');
   } else {
-    setStatus(`Ready · ${routerUrl}`);
+    setStatus(`Check the account shown in this Claude tab before sharing with ${routerUrl}.`);
+    captureButton.disabled = false;
   }
+}
+
+initialize().catch(error => {
+  setStatus(error.message || 'Could not identify the active Claude tab.', 'err');
 });

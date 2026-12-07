@@ -19,7 +19,7 @@ function normalizeRouter(value) {
 
 async function load() {
   const settings = await chrome.storage.local.get({
-    routerUrl: 'https://claude.khanhub.site',
+    routerUrl: '',
     adminToken: '',
     accountName: '',
   });

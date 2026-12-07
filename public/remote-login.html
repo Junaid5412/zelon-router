@@ -11,9 +11,9 @@
     .remote-page {
       min-height: 100vh;
       background:
-        radial-gradient(800px 500px at 15% 0%, rgba(255, 176, 31, 0.1), transparent 60%),
-        radial-gradient(700px 420px at 100% 100%, rgba(124, 92, 255, 0.1), transparent 60%),
-        #05070a;
+        radial-gradient(800px 500px at 15% 0%, rgba(100, 229, 194, 0.1), transparent 60%),
+        radial-gradient(700px 420px at 100% 100%, rgba(89, 159, 145, 0.1), transparent 60%),
+        var(--bg);
     }
 
     .remote-shell {
@@ -52,7 +52,7 @@
       border: 1px solid var(--line);
       border-radius: 16px;
       overflow: hidden;
-      background: linear-gradient(180deg, rgba(18, 22, 31, 0.95), rgba(10, 13, 19, 0.97));
+      background: var(--panel);
       box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
     }
 
@@ -168,18 +168,7 @@
     <header class="remote-head">
       <div class="remote-brand">
         <div class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 32 32" width="30" height="30">
-            <defs>
-              <linearGradient id="remoteGradient" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stop-color="#ffcb57"/>
-                <stop offset="1" stop-color="#ff7a1a"/>
-              </linearGradient>
-            </defs>
-            <rect width="32" height="32" rx="9" fill="url(#remoteGradient)"/>
-            <path d="M9 11h10.5a4.5 4.5 0 0 1 4.5 4.5V21" fill="none" stroke="#12141a" stroke-width="2.4" stroke-linecap="round"/>
-            <circle cx="9" cy="11" r="2.2" fill="#12141a"/>
-            <circle cx="24" cy="21" r="2.2" fill="#12141a"/>
-          </svg>
+          <img src="/favicon.svg" width="38" height="38" alt="">
         </div>
         <div>
           <strong>Zelon Router</strong>

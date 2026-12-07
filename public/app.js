@@ -1,10 +1,12 @@
+import { initializeNavigation, closeDrawer } from './navigation.js';
+
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
 
 const PAGES = {
   overview: {
     title: 'Overview',
-    subtitle: 'Your Claude pool at a glance.',
+    subtitle: 'Monitor routing activity and account availability.',
   },
   accounts: {
     title: 'Accounts',
@@ -28,7 +30,15 @@ const PAGES = {
   },
 };
 
+function lineIcon(path) {
+  return `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
+}
 const ICON = {
+  close: lineIcon('m6 6 12 12M18 6 6 18'),
+  upload: lineIcon('M12 16V3m-5 5 5-5 5 5M4 16v4h16v-4'),
+  download: lineIcon('M12 3v13m-5-5 5 5 5-5M4 17v3h16v-3'),
+  browser: lineIcon('M3 5h18v14H3zM3 9h18'),
+
   users:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><path d="M16 5.5a3 3 0 0 1 0 5.8"/><path d="M17.5 14.2A5.5 5.5 0 0 1 21 19"/></svg>',
   bolt:
@@ -58,6 +68,7 @@ const state = {
   page: 'overview',
   refreshing: false,
   errorsOnly: false,
+  trafficHours: 24,
   authRequired: false,
   selectedAccounts: new Set(),
   chat: {
@@ -248,7 +259,7 @@ async function copyText(text) {
     document.body.appendChild(area);
     area.select();
     try {
-      document.execCommand('copy');
+      if (!document.execCommand('copy')) throw new Error('Copy unavailable');
       toast('Copied to clipboard', 'success');
     } catch {
       toast('Could not copy automatically', 'error');
@@ -259,7 +270,9 @@ async function copyText(text) {
 
 function openModal(html, options = {}) {
   const root = $('#modalRoot');
-  root.innerHTML = `<div class="modal-backdrop"><div class="modal ${options.wide ? 'wide' : ''}" role="dialog" aria-modal="true">${html}</div></div>`;
+  const previousFocus = document.activeElement;
+  $('#appRoot').inert = true;
+  root.innerHTML = `<div class="modal-backdrop"><div class="modal ${options.wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="dialogTitle" tabindex="-1">${html}</div></div>`;
   document.body.classList.add('modal-open');
 
   const backdrop = $('.modal-backdrop', root);
@@ -268,6 +281,8 @@ function openModal(html, options = {}) {
     if (closed) return;
     closed = true;
     root.innerHTML = '';
+    $('#appRoot').inert = false;
+    (previousFocus?.isConnected ? previousFocus : $('#pageTitle')).focus({ preventScroll: true });
     document.body.classList.remove('modal-open');
     document.removeEventListener('keydown', onKey);
     if (options.onClose) {
@@ -280,6 +295,15 @@ function openModal(html, options = {}) {
   };
   const onKey = (event) => {
     if (event.key === 'Escape') close();
+    if (event.key === 'Tab') {
+      const fields = $$('button:not(:disabled),a[href],input:not(:disabled),textarea,select,summary', root)
+        .filter(el => el.getClientRects().length);
+      const boundary = event.shiftKey ? fields[0] : fields.at(-1);
+      if (document.activeElement === boundary) {
+        event.preventDefault();
+        (event.shiftKey ? fields.at(-1) : fields[0]).focus();
+      }
+    }
   };
 
   document.addEventListener('keydown', onKey);
@@ -290,6 +314,8 @@ function openModal(html, options = {}) {
     button.addEventListener('click', close);
   });
 
+  $('h2', root).id = 'dialogTitle';
+  $('.modal', root).focus();
   if (options.onMount) options.onMount({ root, close });
   return close;
 }
@@ -303,6 +329,7 @@ async function refresh() {
   state.refreshing = true;
   try {
     const data = await api('/api/state');
+    data.server.baseUrl = location.origin + '/v1';
     state.data = data;
     const accountIds = new Set(data.accounts.map((account) => account.id));
     for (const id of state.selectedAccounts) {
@@ -361,26 +388,16 @@ function showLogin() {
   const gate = $('#authGate');
   if (!gate) return;
 
+  closeDrawer();
   $('#appRoot')?.classList.add('hidden');
   gate.classList.remove('hidden');
   gate.innerHTML = `
     <div class="auth-card">
       <div class="auth-logo" aria-hidden="true">
-        <svg viewBox="0 0 32 32" width="34" height="34">
-          <defs>
-            <linearGradient id="authGradient" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stop-color="#ffcb57"/>
-              <stop offset="1" stop-color="#ff7a1a"/>
-            </linearGradient>
-          </defs>
-          <rect width="32" height="32" rx="9" fill="url(#authGradient)"/>
-          <path d="M9 11h10.5a4.5 4.5 0 0 1 4.5 4.5V21" fill="none" stroke="#12141a" stroke-width="2.4" stroke-linecap="round"/>
-          <circle cx="9" cy="11" r="2.2" fill="#12141a"/>
-          <circle cx="24" cy="21" r="2.2" fill="#12141a"/>
-        </svg>
+        <img src="/favicon.svg" width="38" height="38" alt="">
       </div>
       <span class="auth-badge"><span class="live-dot small"></span> Admin console</span>
-      <h1>Welcome back</h1>
+      <h1>Unlock Zelon Router</h1>
       <p>Unlock the Zelon Router dashboard with your <code>ADMIN_TOKEN</code>.</p>
       <form class="auth-form" id="loginForm" autocomplete="on">
         <label class="auth-label" for="loginToken">Admin token</label>
@@ -392,7 +409,7 @@ function showLogin() {
         <button class="btn primary auth-submit" id="loginSubmit" type="submit">Unlock dashboard</button>
       </form>
       <div class="auth-note">
-        The token is the <code>ADMIN_TOKEN</code> value on the server. If the container was deployed without changing it, the compose default is <code>change-me</code>.
+        Your administrator sets this token on the router host.
       </div>
     </div>`;
 
@@ -408,6 +425,7 @@ function showLogin() {
     const showing = input.type === 'text';
     input.type = showing ? 'password' : 'text';
     eye.textContent = showing ? 'show' : 'hide';
+    eye.setAttribute('aria-label', showing ? 'Show token' : 'Hide token');
     input.focus();
   });
 
@@ -492,17 +510,25 @@ function renderFatal(error) {
 }
 
 function navigate(page) {
-  if (!PAGES[page]) page = 'overview';
+  if (!Object.hasOwn(PAGES, page)) page = 'overview';
+  closeDrawer();
   state.page = page;
   $$('.nav-item').forEach((item) => {
-    item.classList.toggle('active', item.dataset.nav === page);
+    const active = item.dataset.nav === page;
+    item.classList.toggle('active', active);
+    if (active) item.setAttribute('aria-current', 'page');
+    else item.removeAttribute('aria-current');
   });
-  $('#pageTitle').textContent = PAGES[page].title;
+  $('#pageTitle').textContent = $('#crumb').textContent = PAGES[page].title;
   $('#pageSubtitle').textContent = PAGES[page].subtitle;
-  if (location.hash !== `#${page}`) {
-    history.replaceState(null, '', `#${page}`);
+  $('#overviewAction').hidden = page !== 'overview';
+  document.title = PAGES[page].title + ' · Zelon Router';
+  if (location.hash.slice(1) !== page) {
+    const update = location.hash ? 'pushState' : 'replaceState';
+    history[update](null, '', '#' + page);
   }
   renderCurrentPage(true);
+  window.scrollTo(0, 0);
 }
 
 function renderCurrentPage(force = false) {
@@ -549,7 +575,7 @@ function curlSnippet() {
     `curl ${base}/chat/completions \\`,
     '  -H "Authorization: Bearer sk-zr-YOUR_KEY" \\',
     '  -H "Content-Type: application/json" \\',
-    '  -d \'{"model":"claude-sonnet-4-5","messages":[{"role":"user","content":"Hello from my router"}]}\'',
+    '  -d \'{"model":"auto","messages":[{"role":"user","content":"Hello from my router"}]}\'',
   ].join('\n');
 }
 
@@ -774,29 +800,28 @@ function renderOverview() {
       )
     : 0;
   const buckets = hourlyBuckets(data.logs);
-  const maxCount = Math.max(1, ...buckets.map((bucket) => bucket.count));
-  const curl = curlSnippet();
+  const visibleBuckets = buckets.slice(-state.trafficHours);
+  const maxCount = Math.max(1, ...visibleBuckets.map((bucket) => bucket.count));
+  const shownCount = visibleBuckets.reduce((sum, bucket) => sum + bucket.count, 0);
 
   $('#view').innerHTML = `
-    <section class="hero card">
-      <div class="hero-glow"></div>
-      <div class="hero-content">
-        <span class="eyebrow"><span class="live-dot"></span> OpenAI-compatible gateway</span>
-        <h2>One endpoint.<br><span class="gradient-text">Your whole Claude pool.</span></h2>
-        <p>Connect free Claude accounts once, then point any OpenAI SDK at this router. Requests rotate automatically with failover, cooldowns and live logs.</p>
-        <div class="hero-actions">
-          <button class="btn primary" data-action="copy-base">Copy base URL</button>
-          <button class="btn ghost" data-goto="accounts">${accounts.length ? 'Manage accounts' : 'Connect your first account'}</button>
-        </div>
-        <div class="hero-meta">
-          <span><strong>${accounts.length}</strong> account${accounts.length === 1 ? '' : 's'}</span>
-          <span><strong>${data.keys.length}</strong> API key${data.keys.length === 1 ? '' : 's'}</span>
-          <span><strong>${esc(data.settings.strategy.replace('_', ' '))}</strong> strategy</span>
-        </div>
+    <section class="gateway card">
+      <div class="gateway-details">
+        <div class="gateway-kicker"><span class="signal-dot"></span> API gateway</div>
+        <h2>Routing endpoint</h2>
+        <div class="gateway-address"><code>${esc(data.server.baseUrl)}</code><button class="icon-btn" data-action="copy-base" aria-label="Copy routing endpoint">${ICON.copy}</button></div>
+        <div class="gateway-meta"><span>${ICON.pulse} ${esc(data.settings.strategy.replaceAll('_', ' '))}</span><button data-action="copy-curl">${ICON.copy} Copy cURL</button></div>
       </div>
-      <div class="hero-code">
-        <div class="code-head"><span>Quick start</span><button class="code-copy" data-action="copy-curl">copy</button></div>
-        <pre><code>${esc(curl)}</code></pre>
+      <div class="gateway-art" aria-hidden="true">
+        <svg viewBox="0 0 350 160" fill="none">
+          <defs><pattern id="dotGrid" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#458075"/></pattern>
+          <linearGradient id="tile" x2="1" y2="1"><stop stop-color="#336d64"/><stop offset="1" stop-color="#193d3b"/></linearGradient></defs>
+          <path fill="url(#dotGrid)" opacity=".6" d="M0 0h350v160H0z"/>
+          <g stroke="#539a88" stroke-width="1.5"><path d="m20 86 58 34 76-44m-35 28 49 29 50-29M180 65l70-40 46 27M202 77l55 32 69-40"/><path d="m44 45 69 40m141-20 40-23" stroke-dasharray="4 5"/></g>
+          <g fill="#91efcf"><circle cx="20" cy="86" r="3"/><circle cx="168" cy="133" r="3"/><circle cx="296" cy="52" r="3"/><circle cx="326" cy="69" r="3"/></g>
+          <g stroke-linejoin="round" stroke="#5eac98"><path d="m108 86 66-35 66 35v10l-66 36-66-36z" fill="#123a36"/><path d="m108 74 66-35 66 35v10l-66 36-66-36z" fill="#19493f"/><path d="m108 61 66-36 66 36v10l-66 36-66-36z" fill="#215b50"/><path d="m108 61 66-36 66 36-66 36z" fill="url(#tile)"/></g>
+          <path d="m149 59 25-14 28 15-36 5 17 9-9 5-30-16 36-5-7-4-15 9z" fill="#9ff5d8"/>
+        </svg>
       </div>
     </section>
 
@@ -810,15 +835,15 @@ function renderOverview() {
         tone: 'green',
       })}
       ${statCard({
-        label: 'Requests · 24h',
+        label: 'Recent attempts',
         value: fmtNum(recent.length),
-        foot: `${fmtNum(data.stats.totalRequests)} all time`,
+        foot: 'logged in the last 24h',
         icon: ICON.bolt,
         tone: 'amber',
       })}
       ${statCard({
         label: 'Success rate',
-        value: `${successRate}%`,
+        value: recent.length ? `${successRate}%` : '—',
         foot: recent.length ? `${successes} of ${recent.length} attempts` : 'no traffic yet',
         icon: ICON.check,
         tone: 'blue',
@@ -832,56 +857,23 @@ function renderOverview() {
       })}
     </section>
 
-    <div class="card usage-card" style="margin-top:18px">
-      <div class="card-head">
-        <div>
-          <h3>Plan limits</h3>
-          <p>Claude's 5-hour and weekly usage, updated after each reply.</p>
-        </div>
-        <button class="btn tiny ghost" data-goto="accounts">Account details</button>
-      </div>
-      <div class="usage-list">
-        ${
-          accounts.length
-            ? accounts.map(accountUsageHTML).join('')
-            : '<div class="small-empty">Add an account to see its limits.</div>'
-        }
-      </div>
-    </div>
-
-    <div class="card token-card" style="margin-top:18px">
-      <div class="card-head">
-        <div>
-          <h3>Token usage</h3>
-          <p>Estimated input, output, and cached tokens per account.</p>
-        </div>
-        <span class="pill subtle">estimated</span>
-      </div>
-      <div class="token-list">
-        ${
-          accounts.length
-            ? accounts.map(accountTokensHTML).join('')
-            : '<div class="small-empty">Add an account to see token usage.</div>'
-        }
-      </div>
-    </div>
-
     <div class="grid-2">
       <div class="card chart-card">
         <div class="card-head">
           <div>
-            <h3>Traffic</h3>
-            <p>Routed attempts across the last 24 hours.</p>
+            <h3>Request traffic</h3>
+            <p>Hourly counts from the latest request log.</p>
           </div>
-          <span class="pill subtle">${fmtNum(recent.length)} in 24h</span>
+          <div class="range-switch" aria-label="Traffic window">${[6, 24].map(hours => `<button data-action="traffic-range" data-hours="${hours}" aria-pressed="${state.trafficHours === hours}">${hours}h</button>`).join('')}</div>
         </div>
-        <div class="chart" role="img" aria-label="Requests per hour for the last 24 hours">
-          ${buckets
+        <div class="chart-summary"><strong>${fmtNum(shownCount)}</strong> logged attempts</div>
+        <div class="chart" role="img" style="grid-template-columns:repeat(${state.trafficHours},minmax(0,1fr))" aria-label="${shownCount} logged attempts across ${state.trafficHours} hourly buckets">
+          ${visibleBuckets
             .map(
               (bucket, index) => `
             <div class="chart-col" data-zero="${bucket.count === 0}" title="${esc(bucket.label)} · ${bucket.count} request${bucket.count === 1 ? '' : 's'}">
               <div class="chart-bar" style="height:${bucket.count === 0 ? 0 : Math.max(4, Math.round((bucket.count / maxCount) * 100))}%"></div>
-              <span class="chart-tick">${index % 6 === 0 ? esc(bucket.label) : ''}</span>
+              <span class="chart-tick">${index % (state.trafficHours === 6 ? 1 : 6) === 0 ? esc(bucket.label) : ''}</span>
             </div>`,
             )
             .join('')}
@@ -919,6 +911,40 @@ function renderOverview() {
       </div>
       ${logsTable(data.logs.slice(0, 8), 'No traffic yet. Send a test request from the playground.')}
     </div>
+    <div class="card usage-card" style="margin-top:18px">
+      <div class="card-head">
+        <div>
+          <h3>Plan limits</h3>
+          <p>Claude's 5-hour and weekly usage, updated after each reply.</p>
+        </div>
+        <button class="btn tiny ghost" data-goto="accounts">Account details</button>
+      </div>
+      <div class="usage-list">
+        ${
+          accounts.length
+            ? accounts.map(accountUsageHTML).join('')
+            : '<div class="small-empty">Add an account to see its limits.</div>'
+        }
+      </div>
+    </div>
+
+    <div class="card token-card" style="margin-top:18px">
+      <div class="card-head">
+        <div>
+          <h3>Token usage</h3>
+          <p>Estimated input, output, and cached tokens per account.</p>
+        </div>
+        <span class="pill subtle">estimated</span>
+      </div>
+      <div class="token-list">
+        ${
+          accounts.length
+            ? accounts.map(accountTokensHTML).join('')
+            : '<div class="small-empty">Add an account to see token usage.</div>'
+        }
+      </div>
+    </div>
+
   `;
 }
 
@@ -1009,6 +1035,10 @@ function accountsTable(accounts) {
     </div>`;
 }
 
+function claudeLoginLink() {
+  return `<a class="btn ghost" href="https://claude.ai/login" target="_blank" rel="noopener noreferrer">${ICON.browser} Log in to Claude</a>`;
+}
+
 function emptyAccounts() {
   return `
     <div class="empty">
@@ -1041,12 +1071,12 @@ function renderAccounts() {
     <div class="page-head">
       <div>
         <h2>Connected accounts <span class="count-chip">${data.accounts.length}</span></h2>
-        <p>Free Claude web sessions rotate behind one OpenAI-compatible API.</p>
+        <p>Sign in on Claude, then choose Send current session in the extension to connect that account.</p>
       </div>
       <div class="head-actions">
-        <button class="btn ghost" data-action="import-accounts">Import</button>
-        <button class="btn ghost" data-action="export-accounts">Export</button>
-        <button class="btn ghost" data-action="browser-login">Browser login</button>
+        <button class="btn ghost" data-action="import-accounts">${ICON.upload} Import</button>
+        <button class="btn ghost" data-action="export-accounts">${ICON.download} Export</button>
+        ${claudeLoginLink()}
         <button class="btn primary" data-action="add-account">${ICON.plus} Add account</button>
       </div>
     </div>
@@ -1183,7 +1213,7 @@ function openExportAccounts() {
         <h2>Export accounts</h2>
         <p>Download a JSON backup of Claude sessions and cookies.</p>
       </div>
-      <button class="icon-btn" data-close aria-label="Close">✕</button>
+      <button class="icon-btn" data-close aria-label="Close">${ICON.close}</button>
     </div>
     <div class="form" style="padding:18px 22px 4px">
       <label class="radio-line">
@@ -1242,7 +1272,7 @@ function openImportAccounts() {
         <h2>Import accounts</h2>
         <p>Restore a Zelon Router JSON export or a compatible account list.</p>
       </div>
-      <button class="icon-btn" data-close aria-label="Close">✕</button>
+      <button class="icon-btn" data-close aria-label="Close">${ICON.close}</button>
     </div>
     <div class="form" style="padding:18px 22px 4px">
       <label class="import-drop" id="importDrop" for="importFile">
@@ -1401,15 +1431,16 @@ function openAddAccount() {
         <h2>Add Claude account</h2>
         <p>Sign in with the browser, or paste a sessionKey cookie.</p>
       </div>
-      <button class="icon-btn" data-close aria-label="Close">✕</button>
+      <button class="icon-btn" data-close aria-label="Close">${ICON.close}</button>
     </div>
     <div class="login-alt">
       <div>
-        <strong>One-click browser login</strong>
-        <span>Open a secure new tab with a live Chrome window on the router, sign in to Claude, and the session is captured automatically.</span>
+        <strong>Sign in on your device</strong>
+        <span>After signing in, use Send current session in the extension. Your router verifies and saves the account.</span>
       </div>
-      <button type="button" class="btn primary" id="browserLoginBtn">Open login tab</button>
+      ${claudeLoginLink()}
     </div>
+    <div class="connection-options"><button type="button" class="btn tiny ghost" id="browserLoginBtn">Other connection options</button></div>
     <div class="or-divider"><span>or paste a sessionKey</span></div>
     <form class="form" id="addAccountForm">
       <label class="field">
@@ -1534,19 +1565,18 @@ function openBrowserLoginOptions(prefillName = '') {
     `
     <div class="modal-head">
       <div>
-        <h2>Browser login</h2>
-        <p>Choose the fast browser login or the remote server window.</p>
+        <h2>Connection options</h2>
+        <p>Connect a browser session to this router.</p>
       </div>
-      <button class="icon-btn" data-close aria-label="Close">✕</button>
+      <button class="icon-btn" data-close aria-label="Close">${ICON.close}</button>
     </div>
     <div class="login-options">
       <div class="login-option featured">
-        <span class="eyebrow">Recommended · fast</span>
-        <h3>Sign in with your own Chrome</h3>
-        <p>No server CAPTCHA and no slow screen. Install the small capture extension once, sign in at claude.ai in your normal browser, then send the session to this router.</p>
+        <h3>Chrome extension</h3>
+        <p>Install the extension in the regular Chrome profile you use for this account. Set its router URL to your dashboard address.</p>
         <div class="option-actions">
           <a class="btn primary" href="/zelon-capture-extension.zip" download>Download extension</a>
-          <button class="btn ghost" type="button" id="openClaudeLogin">Open Claude login</button>
+          ${claudeLoginLink()}
         </div>
         <small>Unzip → <code>chrome://extensions</code> → Developer mode → Load unpacked. After signing in: extension icon → <strong>Send current session</strong>.</small>
       </div>
@@ -1566,9 +1596,6 @@ function openBrowserLoginOptions(prefillName = '') {
     {
       wide: true,
       onMount({ root, close }) {
-        $('#openClaudeLogin', root).addEventListener('click', () => {
-          window.open('https://claude.ai/login', '_blank');
-        });
         $('#openRemoteLogin', root).addEventListener('click', () => {
           close();
           openRemoteLoginTab(prefillName);
@@ -1601,7 +1628,7 @@ function startBrowserLoginFlow(prefillName = '') {
         <h2>Browser login</h2>
         <p>Temporary browser window · session captured automatically</p>
       </div>
-      <button class="icon-btn" data-close aria-label="Close">✕</button>
+      <button class="icon-btn" data-close aria-label="Close">${ICON.close}</button>
     </div>
     <div class="login-panel" id="loginPanel" data-state="waiting">
       <div class="login-icon" id="loginIcon"><span class="login-spinner"></span></div>
@@ -1801,7 +1828,7 @@ function renderKeys() {
     <div class="page-head">
       <div>
         <h2>API keys <span class="count-chip">${data.keys.length}</span></h2>
-        <p>${data.keys.length ? 'Clients must send a valid bearer token.' : 'No keys yet — the local endpoint is currently open.'}</p>
+        <p>${data.keys.length ? 'Clients must send a valid bearer token.' : data.server.adminAuth ? 'Create a key to enable client requests.' : 'Local clients can connect without a key.'}</p>
       </div>
       <button class="btn primary" data-action="create-key">${ICON.plus} Create key</button>
     </div>
@@ -1822,7 +1849,7 @@ function renderKeys() {
           : `<div class="empty" style="padding:44px 24px">
               <div class="empty-mark">${ICON.key}</div>
               <h3>No API keys yet</h3>
-              <p>The <code>/v1</code> endpoint is open while zero keys exist. Create a key before exposing this router to other machines.</p>
+              <p>Create a key to authenticate clients calling the router.</p>
               <button class="btn primary" data-action="create-key">Create first key</button>
             </div>`
       }
@@ -1841,7 +1868,7 @@ const client = new OpenAI({
 });
 
 const reply = await client.chat.completions.create({
-  model: "claude-sonnet-4-5",
+  model: "auto",
   messages: [{ role: "user", content: "Hello!" }],
 });</pre>
       </div>
@@ -1857,7 +1884,7 @@ client = OpenAI(
 )
 
 reply = client.chat.completions.create(
-    model="claude-sonnet-4-5",
+    model="auto",
     messages=[{"role": "user", "content": "Hello!"}],
 )
 print(reply.choices[0].message.content)</pre>
@@ -1874,7 +1901,7 @@ function openCreateKey() {
         <h2>Create API key</h2>
         <p>Give the key a name so you remember which client uses it.</p>
       </div>
-      <button class="icon-btn" data-close aria-label="Close">✕</button>
+      <button class="icon-btn" data-close aria-label="Close">${ICON.close}</button>
     </div>
     <form class="form" id="createKeyForm">
       <label class="field">
@@ -1908,10 +1935,10 @@ function openCreateKey() {
             modal.innerHTML = `
               <div class="modal-head">
                 <div>
-                  <h2>API key created</h2>
+                  <h2 id="dialogTitle">API key created</h2>
                   <p>Copy it now — the full key is shown only once.</p>
                 </div>
-                <button class="icon-btn" data-close-x aria-label="Close">✕</button>
+                <button class="icon-btn" data-close-x aria-label="Close">${ICON.close}</button>
               </div>
               <div class="secret-box">
                 <code>${esc(result.secret)}</code>
@@ -1926,6 +1953,7 @@ function openCreateKey() {
             $('#copySecret', modal).addEventListener('click', () => {
               copyText(result.secret);
             });
+            $('#copySecret', modal).focus();
             toast('API key created', 'success');
             await refresh();
           } catch (error) {
@@ -2336,7 +2364,7 @@ function renderLogs() {
         <p>Latest ${data.logs.length} routed attempts, newest first.</p>
       </div>
       <div class="head-actions">
-        <button class="btn tiny ${state.errorsOnly ? 'primary' : 'ghost'}" data-action="toggle-errors">Errors only</button>
+        <button class="btn tiny ${state.errorsOnly ? 'primary' : 'ghost'}" data-action="toggle-errors" aria-pressed="${state.errorsOnly}">Errors only</button>
         <button class="btn tiny ghost" data-action="clear-logs">Clear</button>
       </div>
     </div>
@@ -2344,7 +2372,7 @@ function renderLogs() {
       ${logsTable(
         logs,
         state.errorsOnly
-          ? 'No errors recorded. Nice.'
+          ? 'No errors recorded.'
           : 'No requests yet. Run a chat completion to see traffic here.',
       )}
     </div>
@@ -2459,11 +2487,13 @@ function renderSettings() {
 
         <div class="card">
           <div class="card-head">
-            <div><h3>Security notes</h3><p>Local by default.</p></div>
+            <div><h3>Access controls</h3><p>Current dashboard and client access.</p></div>
           </div>
-          <div class="callout warn" style="margin-top:0">
-            This server binds to <code>127.0.0.1</code> by default. Set <code>HOST=0.0.0.0</code> to expose it on your network, and set <code>ADMIN_TOKEN</code> plus at least one API key before doing so.
-          </div>
+          <dl class="kv">
+            <div><dt>Admin token</dt><dd>${data.server.adminAuth ? 'Configured' : 'Unset'}</dd></div>
+            <div><dt>Client API keys</dt><dd>${data.keys.length ? 'Required' : data.server.adminAuth ? 'Requests blocked until key creation' : 'Open local access'}</dd></div>
+            <div><dt>Dashboard connection</dt><dd>${location.protocol === 'https:' ? 'HTTPS' : 'HTTP'}</dd></div>
+          </dl>
         </div>
 
         <div class="card danger-zone">
@@ -2549,9 +2579,6 @@ async function handleAction(action, button) {
         checkbox.checked = false;
       });
       return;
-    case 'browser-login':
-      openBrowserLoginOptions();
-      return;
     case 'create-key':
       openCreateKey();
       return;
@@ -2560,6 +2587,11 @@ async function handleAction(action, button) {
       return;
     case 'copy-curl':
       await copyText(curlSnippet());
+      return;
+    case 'traffic-range':
+      state.trafficHours = Number(button.dataset.hours);
+      renderOverview();
+      document.querySelector('[data-hours="' + state.trafficHours + '"]').focus();
       return;
     case 'reload':
       window.location.reload();
@@ -2582,11 +2614,7 @@ async function handleAction(action, button) {
       return;
     }
     case 'logout': {
-      try {
-        await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' });
-      } catch {
-        // Ignore.
-      }
+      await api('/api/logout', { method: 'POST' });
       window.location.reload();
       return;
     }
@@ -2787,6 +2815,7 @@ function selectedAccountIds() {
 }
 
 function boot() {
+  initializeNavigation();
   bindGlobalEvents();
 
   try {
@@ -2813,14 +2842,13 @@ function boot() {
     localStorage.setItem('zr_pg_session', state.chat.sessionId);
   }
   const initial = location.hash.slice(1);
-  state.page = PAGES[initial] ? initial : 'overview';
-  $$('.nav-item').forEach((item) => {
-    item.classList.toggle('active', item.dataset.nav === state.page);
-  });
-  $('#pageTitle').textContent = PAGES[state.page].title;
-  $('#pageSubtitle').textContent = PAGES[state.page].subtitle;
+  navigate(Object.hasOwn(PAGES, initial) ? initial : 'overview');
 
   refresh();
+
+  window.addEventListener('focus', () => {
+    if (state.page === 'accounts' && !state.authRequired && !document.hidden) refresh();
+  });
 
   setInterval(() => {
     if (document.hidden || state.authRequired) return;

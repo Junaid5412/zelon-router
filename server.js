@@ -35,12 +35,20 @@ const HOST = process.env.HOST || '127.0.0.1';
 const ADMIN_TOKEN = String(process.env.ADMIN_TOKEN || '').trim();
 const DISPLAY_HOST = HOST === '0.0.0.0' ? 'localhost' : HOST;
 
+const localHosts = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
+const placeholderTokens = new Set(['change-me', 'replace-with-a-long-random-token']);
+if ((!localHosts.has(HOST) && !ADMIN_TOKEN) || placeholderTokens.has(ADMIN_TOKEN)) {
+  console.error('Set ADMIN_TOKEN to a private value before starting a network listener or using Docker.');
+  process.exit(1);
+}
+
 initStore();
 
 const STATIC_FILES = new Map([
   ['/', { file: 'index.html', type: 'text/html; charset=utf-8' }],
   ['/index.html', { file: 'index.html', type: 'text/html; charset=utf-8' }],
   ['/app.js', { file: 'app.js', type: 'text/javascript; charset=utf-8' }],
+  ['/navigation.js', { file: 'navigation.js', type: 'text/javascript; charset=utf-8' }],
   ['/styles.css', { file: 'styles.css', type: 'text/css; charset=utf-8' }],
   ['/favicon.svg', { file: 'favicon.svg', type: 'image/svg+xml' }],
   [
@@ -91,7 +99,6 @@ function serveStatic(res, route) {
   if (!entry) return false;
 
   res.writeHead(200, {
-    ...CORS_HEADERS,
     'content-type': entry.type,
     'content-length': entry.body.length,
     'cache-control': 'no-store',
@@ -100,22 +107,43 @@ function serveStatic(res, route) {
   return true;
 }
 
+const loginFailures = new Map();
+setInterval(() => {
+  for (const [address, failure] of loginFailures) {
+    if (failure.until <= Date.now()) loginFailures.delete(address);
+  }
+}, 60_000).unref();
+
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-  const pathname = url.pathname;
-  const method = (req.method || 'GET').toUpperCase();
-
-  for (const [name, value] of Object.entries(CORS_HEADERS)) {
-    res.setHeader(name, value);
-  }
-
-  if (method === 'OPTIONS') {
-    res.writeHead(204, CORS_HEADERS);
-    res.end();
-    return;
-  }
+  res.setHeader('x-content-type-options', 'nosniff');
+  res.setHeader('referrer-policy', 'no-referrer');
+  res.setHeader('x-frame-options', 'DENY');
+  res.setHeader('content-security-policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
 
   try {
+    const protocol = isSecureRequest(req) ? 'https:' : 'http:';
+    const base = new URL(protocol + '//' + req.headers.host);
+    const url = new URL(req.url || '/', base);
+    const pathname = url.pathname;
+    const method = (req.method || 'GET').toUpperCase();
+    if (!ADMIN_TOKEN && !localHosts.has(base.hostname)) {
+      return sendJson(res, 403, { error: { message: 'A public hostname requires ADMIN_TOKEN.' } });
+    }
+
+    const clientApi = pathname.startsWith('/v1/') && state().keys.length > 0;
+    const origin = req.headers.origin;
+    // Extension pages with host permission send the configured admin header.
+    const extension = ADMIN_TOKEN && /^chrome-extension:\/\/[a-p]{32}$/.test(origin || '') &&
+      (method === 'OPTIONS' || safeEqual(req.headers['x-admin-token'], ADMIN_TOKEN));
+    if (clientApi || extension) {
+      for (const [name, value] of Object.entries(CORS_HEADERS)) res.setHeader(name, value);
+    } else if (origin && origin !== base.origin) {
+      return sendJson(res, 403, { error: { message: 'Cross-origin requests require a client API key on /v1.' } });
+    }
+    if (method === 'OPTIONS') {
+      res.writeHead(204);
+      return res.end();
+    }
     if (pathname === '/v1/models' && method === 'GET') {
       return sendJson(res, 200, {
         object: 'list',
@@ -149,8 +177,18 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/login' && method === 'POST') {
       if (!ADMIN_TOKEN) return sendJson(res, 200, { ok: true, required: false });
 
-      const body = await readJson(req);
+      const address = req.socket.remoteAddress;
+      const now = Date.now();
+      const attempt = loginFailures.get(address);
+      if (attempt?.until > now && attempt.count >= 10) {
+        res.setHeader('retry-after', String(Math.ceil((attempt.until - now) / 1000)));
+        return sendJson(res, 429, { error: { message: 'Too many sign-in attempts. Try again after five minutes.' } });
+      }
+      const body = await readJson(req, 4096);
       if (!safeEqual(body.token || '', ADMIN_TOKEN)) {
+        const failure = loginFailures.get(address);
+        if (failure?.until > Date.now()) failure.count += 1;
+        else loginFailures.set(address, { count: 1, until: Date.now() + 300_000 });
         return sendJson(res, 401, {
           error: {
             message: 'Invalid admin token.',
@@ -160,6 +198,7 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
+      loginFailures.delete(address);
       return sendJson(
         res,
         200,
@@ -227,7 +266,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    res.writeHead(404, { ...CORS_HEADERS, 'content-type': 'text/plain; charset=utf-8' });
+    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
     res.end('Not found');
   } catch (error) {
     sendError(res, error);
