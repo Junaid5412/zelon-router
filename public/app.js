@@ -1582,7 +1582,7 @@ function openAddAccount() {
 }
 
 function openBrowserLoginOptions(prefillName = '') {
-  const remote = Boolean(state.data?.server?.remoteLogin);
+  const remote = isRemoteDashboard();
   const featuredTitle = remote ? 'Live sign-in window' : 'Automatic browser window';
   const featuredBody = remote
     ? 'Opens the router\u2019s sign-in window in a new live tab. Sign in and the session is captured and added to the pool automatically \u2014 no extension, no extra clicks.'
@@ -1657,19 +1657,30 @@ function openRemoteLoginTab(prefillName = '') {
   const height = 780;
   const left = Math.max(0, Math.round((window.screen.availWidth - width) / 2));
   const top = Math.max(0, Math.round((window.screen.availHeight - height) / 2));
-  const features = `popup=no,width=${width},height=${height},left=${left},top=${top},menubar=no,toolbar=no,location=no,status=no`;
+  const features = `popup=yes,width=${width},height=${height},left=${left},top=${top},menubar=no,toolbar=no,location=no,status=no`;
   const tab = window.open(`/remote-login.html${query}`, '_blank', features);
   if (!tab) {
     toast('Allow pop-ups for this site to open the sign-in window.', 'error');
   }
 }
 
+// Whether the dashboard is talking to a remote/headless router.
+// The explicit backend flag wins when present; otherwise infer from the host
+// the dashboard is served from (a public VPS host is remote, localhost is local).
+function isRemoteDashboard() {
+  const flag = state.data?.server?.remoteLogin;
+  if (typeof flag === 'boolean') return flag;
+  const host = location.hostname || '';
+  if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '') return false;
+  return true;
+}
+
 // "Sign in with browser": opens the native Claude window when the dashboard is
-// on the same machine as the router (local), or the live remote-login mirror
-// when the router is headless (VPS / Docker) where a native window is invisible.
+// on the same machine as the router (local), or a compact live sign-in popup
+// window when the router is headless (VPS / Docker) where a native window is
+// invisible.
 function openSignin(prefillName = '') {
-  const remote = Boolean(state.data?.server?.remoteLogin);
-  if (remote) {
+  if (isRemoteDashboard()) {
     openRemoteLoginTab(prefillName);
     toast('Router is headless — opening the live sign-in window in a small popup.', 'info');
     return;
