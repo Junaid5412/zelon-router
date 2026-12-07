@@ -66,15 +66,24 @@ const STATIC_FILES = new Map([
 ]);
 
 const staticCache = new Map();
-for (const [route, entry] of STATIC_FILES) {
+function loadStaticBody(route) {
+  const entry = STATIC_FILES.get(route);
+  if (!entry) return null;
   try {
-    staticCache.set(route, {
+    const filePath = path.join(paths.publicDir, entry.file);
+    const stat = fs.statSync(filePath);
+    return {
       ...entry,
-      body: fs.readFileSync(path.join(paths.publicDir, entry.file)),
-    });
+      body: fs.readFileSync(filePath),
+      mtimeMs: stat.mtimeMs,
+    };
   } catch (error) {
     console.warn(`[static] Missing ${entry.file}: ${error.message}`);
+    return null;
   }
+}
+for (const route of STATIC_FILES.keys()) {
+  staticCache.set(route, loadStaticBody(route) || { ...STATIC_FILES.get(route), body: Buffer.alloc(0) });
 }
 
 function isSecureRequest(req) {
@@ -95,8 +104,23 @@ function isAdminAuthenticated(req) {
 }
 
 function serveStatic(res, route) {
-  const entry = staticCache.get(route);
+  let entry = staticCache.get(route);
   if (!entry) return false;
+  // mtime-aware: re-read the file only when it changed on disk, so edits to
+  // public/ are served live without restarting the server.
+  const filePath = path.join(paths.publicDir, STATIC_FILES.get(route)?.file || '');
+  try {
+    const stat = fs.statSync(filePath);
+    if (stat.mtimeMs !== entry.mtimeMs) {
+      const fresh = loadStaticBody(route);
+      if (fresh) {
+        entry = fresh;
+        staticCache.set(route, entry);
+      }
+    }
+  } catch {
+    // File gone; serve the last known body.
+  }
 
   res.writeHead(200, {
     'content-type': entry.type,

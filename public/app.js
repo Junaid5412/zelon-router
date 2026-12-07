@@ -771,23 +771,24 @@ function logsTable(logs, emptyText = 'No requests yet.') {
         <tbody>
           ${logs
             .map(
-              (log) => `
+              (log) => {
+                const isAdmin = log.source === 'admin';
+                return `
             <tr>
               <td data-label="Time" class="mono muted">${esc(fmtClock(log.at))}</td>
-              <td data-label="Source"><span class="pill subtle">${esc(log.source || 'api')}</span></td>
-              <td data-label="Account">${esc(log.account || '—')}</td>
-              <td data-label="Model" class="mono small">${esc(log.model || '—')}${
-                log.effort ? `<span class="muted"> · ${esc(log.effort)}</span>` : ''
-              }${log.reused ? '<span class="muted"> · cached</span>' : ''}</td>
-              <td data-label="Tokens" class="mono small token-cell">
-                ↑ ${fmtNum(log.inputTokens || 0)} · ↓ ${fmtNum(log.outputTokens || 0)}${
-                  log.cachedTokens ? ` · ⚡ ${fmtNum(log.cachedTokens)}` : ''
-                }
-              </td>
-              <td data-label="Latency" class="mono muted">${esc(fmtLatency(log.ms))}</td>
-              <td data-label="Status"><span class="badge ${log.ok ? 'ok' : 'err'}"><i></i>${log.ok ? 'OK' : 'Error'}</span></td>
-              <td data-label="Detail" class="detail-cell" title="${esc(log.message || '')}">${esc(log.message || '')}</td>
-            </tr>`,
+              <td data-label="Source"><span class="pill ${isAdmin ? 'ok' : 'subtle'}">${esc(log.source || 'api')}</span></td>
+              <td data-label="Account">${isAdmin ? `<span class="mono small">${esc(log.action || '—')}</span>` : esc(log.account || '—')}</td>
+              <td data-label="Model" class="mono small">${isAdmin
+                ? `<span class="muted">audit</span>`
+                : `${esc(log.model || '—')}${log.effort ? `<span class="muted"> · ${esc(log.effort)}</span>` : ''}${log.reused ? '<span class="muted"> · cached</span>' : ''}`}</td>
+              <td data-label="Tokens" class="mono small token-cell">${isAdmin
+                ? '<span class="muted">—</span>'
+                : `↑ ${fmtNum(log.inputTokens || 0)} · ↓ ${fmtNum(log.outputTokens || 0)}${log.cachedTokens ? ` · ⚡ ${fmtNum(log.cachedTokens)}` : ''}`}</td>
+              <td data-label="Latency" class="mono muted">${isAdmin ? '—' : esc(fmtLatency(log.ms))}</td>
+              <td data-label="Status"><span class="badge ${isAdmin ? 'ok' : (log.ok ? 'ok' : 'err')}"><i></i>${isAdmin ? 'Admin' : (log.ok ? 'OK' : 'Error')}</span></td>
+              <td data-label="Detail" class="detail-cell" title="${esc(isAdmin ? log.detail : (log.message || ''))}">${esc(isAdmin ? (log.detail || log.action || '') : (log.message || ''))}</td>
+            </tr>`;
+              },
             )
             .join('')}
         </tbody>
