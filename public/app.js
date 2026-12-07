@@ -1448,8 +1448,8 @@ function openAddAccount() {
         <strong>Sign in with browser</strong>
         <span>Opens a Claude sign-in window — the account is captured and added automatically. No extension, no extra clicks.</span>
       </div>
-      <div class="option-actions" style="display:flex;gap:8px;flex-wrap:wrap">
-        <button type="button" class="btn primary" id="openBrowserWindowBtn">Sign in with browser</button>
+      <div class="login-alt-actions">
+        <button type="button" class="btn primary" id="openBrowserWindowBtn">Open sign-in window</button>
         ${claudeLoginLink()}
       </div>
     </div>
@@ -1496,7 +1496,7 @@ function openAddAccount() {
           openBrowserWindowBtn.addEventListener('click', () => {
             const name = $('#addAccountForm [name="name"]', root)?.value || '';
             close();
-            startBrowserLoginFlow(name);
+            openSignin(name);
           });
         }
         form.addEventListener('submit', async (event) => {
@@ -1582,6 +1582,14 @@ function openAddAccount() {
 }
 
 function openBrowserLoginOptions(prefillName = '') {
+  const remote = Boolean(state.data?.server?.remoteLogin);
+  const featuredTitle = remote ? 'Live sign-in window' : 'Automatic browser window';
+  const featuredBody = remote
+    ? 'Opens the router\u2019s sign-in window in a new live tab. Sign in and the session is captured and added to the pool automatically \u2014 no extension, no extra clicks.'
+    : 'Opens a Claude sign-in window on this machine. Sign in and the session is captured and added to the pool automatically \u2014 no extension, no extra clicks.';
+  const featuredNote = remote
+    ? 'The router runs headless, so a native window can\u2019t be shown \u2014 this live tab mirrors it. A fresh temporary Chrome profile is used, so you can add several accounts in a row.'
+    : 'Best when the router runs on your PC. A fresh temporary Chrome profile is used, so you can add several accounts in a row.';
   openModal(
     `
     <div class="modal-head">
@@ -1593,12 +1601,12 @@ function openBrowserLoginOptions(prefillName = '') {
     </div>
     <div class="login-options">
       <div class="login-option featured">
-        <h3>Automatic browser window</h3>
-        <p>Opens a Claude sign-in window on this machine. Sign in and the session is captured and added to the pool automatically — no extension, no extra clicks.</p>
+        <h3>${featuredTitle}</h3>
+        <p>${featuredBody}</p>
         <div class="option-actions">
           <button class="btn primary" type="button" id="openBrowserWindow">Sign in with browser</button>
         </div>
-        <small>Best when the router runs on your PC. A fresh temporary Chrome profile is used, so you can add several accounts in a row.</small>
+        <small>${featuredNote}</small>
       </div>
 
       <div class="login-option">
@@ -1632,7 +1640,7 @@ function openBrowserLoginOptions(prefillName = '') {
         });
         $('#openBrowserWindow', root).addEventListener('click', () => {
           close();
-          startBrowserLoginFlow(prefillName);
+          openSignin(prefillName);
         });
       },
     },
@@ -1647,6 +1655,19 @@ function openRemoteLoginTab(prefillName = '') {
   if (!tab) {
     toast('Allow pop-ups for this site to open the browser login tab.', 'error');
   }
+}
+
+// "Sign in with browser": opens the native Claude window when the dashboard is
+// on the same machine as the router (local), or the live remote-login mirror
+// when the router is headless (VPS / Docker) where a native window is invisible.
+function openSignin(prefillName = '') {
+  const remote = Boolean(state.data?.server?.remoteLogin);
+  if (remote) {
+    openRemoteLoginTab(prefillName);
+    toast('Router is headless — opening the live sign-in window in a new tab.', 'info');
+    return;
+  }
+  startBrowserLoginFlow(prefillName);
 }
 
 function startBrowserLoginFlow(prefillName = '') {
@@ -2627,7 +2648,7 @@ async function handleAction(action, button) {
       openAddAccount();
       return;
     case 'browser-login':
-      startBrowserLoginFlow(String(button?.dataset?.name || ''));
+      openSignin(String(button?.dataset?.name || ''));
       return;
     case 'import-accounts':
       openImportAccounts();

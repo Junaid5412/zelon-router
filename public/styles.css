@@ -2064,6 +2064,20 @@ code {
   flex-shrink: 0;
 }
 
+.login-alt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+  justify-content: flex-end;
+}
+
+.login-alt-actions .btn {
+  white-space: nowrap;
+}
+
 .connection-options { padding: 10px 22px 0; }
 
 .login-options {
