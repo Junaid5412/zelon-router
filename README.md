@@ -84,7 +84,8 @@ Account switching:
 
 A `sessionKey` is a normal claude.ai login cookie, not a short-lived token. It usually keeps working for weeks or months, but Anthropic can expire it at any time — logging out on claude.ai, changing the password, or a security reset will invalidate it.
 
-- The router marks an invalid session **Re-auth** and holds it for 24h; click **Test** after adding a fresh cookie.
+- **Re-auth** means Claude rejected the saved credentials. Signing out of the same Claude session can revoke the router’s copy. To switch accounts, keep each signed in to its own regular Chrome profile. An already revoked session requires a fresh sign-in.
+- **Access denied** means Claude returned HTTP 403 without identifying an invalid or expired session. Check the full error in **Logs**. The router pauses this account for 24 hours, and **Test** can recheck it sooner.
 - Free-plan limits are separate: momentary rate limits are retried automatically, then cool the account for 1 minute; a real message-limit error uses the configured cooldown (default 60 minutes), even though the session itself is still valid.
 
 ## Getting a sessionKey manually
