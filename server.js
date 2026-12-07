@@ -6,7 +6,17 @@ import { shutdownBrowserLogins } from './lib/browser-login.js';
 import { flush, initStore, paths, state } from './lib/store.js';
 import { publicModelList } from './lib/models.js';
 import { VERSION } from './lib/util.js';
-import { CORS_HEADERS, sendError, sendJson } from './lib/http.js';
+import {
+  ADMIN_COOKIE,
+  clearSessionCookie,
+  createSession,
+  destroySession,
+  parseCookies,
+  safeEqual,
+  sessionCookie,
+  verifySession,
+} from './lib/auth.js';
+import { CORS_HEADERS, readJson, sendError, sendJson } from './lib/http.js';
 
 const NODE_MAJOR = Number(process.versions.node.split('.')[0]);
 if (NODE_MAJOR < 22) {
@@ -41,6 +51,23 @@ for (const [route, entry] of STATIC_FILES) {
   } catch (error) {
     console.warn(`[static] Missing ${entry.file}: ${error.message}`);
   }
+}
+
+function isSecureRequest(req) {
+  return Boolean(
+    req.socket?.encrypted ||
+      String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https',
+  );
+}
+
+function isAdminAuthenticated(req) {
+  if (!ADMIN_TOKEN) return true;
+
+  const headerToken = String(req.headers['x-admin-token'] || '');
+  if (safeEqual(headerToken, ADMIN_TOKEN)) return true;
+
+  const cookies = parseCookies(req.headers.cookie);
+  return verifySession(cookies[ADMIN_COOKIE]);
 }
 
 function serveStatic(res, route) {
@@ -95,11 +122,56 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    if (pathname.startsWith('/api/')) {
-      if (ADMIN_TOKEN && String(req.headers['x-admin-token'] || '') !== ADMIN_TOKEN) {
+    if (pathname === '/api/auth-status' && method === 'GET') {
+      return sendJson(res, 200, {
+        required: Boolean(ADMIN_TOKEN),
+        authenticated: Boolean(ADMIN_TOKEN) ? isAdminAuthenticated(req) : true,
+        version: VERSION,
+      });
+    }
+
+    if (pathname === '/api/login' && method === 'POST') {
+      if (!ADMIN_TOKEN) return sendJson(res, 200, { ok: true, required: false });
+
+      const body = await readJson(req);
+      if (!safeEqual(body.token || '', ADMIN_TOKEN)) {
         return sendJson(res, 401, {
           error: {
-            message: 'Admin token required. Set x-admin-token to ADMIN_TOKEN.',
+            message: 'Invalid admin token.',
+            type: 'router_error',
+            code: 'invalid_admin_token',
+          },
+        });
+      }
+
+      return sendJson(
+        res,
+        200,
+        { ok: true, required: true },
+        {
+          'set-cookie': sessionCookie(createSession(), {
+            secure: isSecureRequest(req),
+          }),
+        },
+      );
+    }
+
+    if (pathname === '/api/logout' && method === 'POST') {
+      const cookies = parseCookies(req.headers.cookie);
+      destroySession(cookies[ADMIN_COOKIE]);
+      return sendJson(
+        res,
+        200,
+        { ok: true },
+        { 'set-cookie': clearSessionCookie({ secure: isSecureRequest(req) }) },
+      );
+    }
+
+    if (pathname.startsWith('/api/')) {
+      if (!isAdminAuthenticated(req)) {
+        return sendJson(res, 401, {
+          error: {
+            message: 'Admin login required.',
             type: 'router_error',
             code: 'admin_auth',
           },

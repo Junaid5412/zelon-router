@@ -58,7 +58,7 @@ const state = {
   page: 'overview',
   refreshing: false,
   errorsOnly: false,
-  adminToken: localStorage.getItem('zr_admin_token') || '',
+  authRequired: false,
   chat: {
     messages: [],
     busy: false,
@@ -196,11 +196,11 @@ function statusBadge(account) {
 async function api(path, options = {}) {
   const headers = { ...(options.headers || {}) };
   if (options.body !== undefined) headers['content-type'] = 'application/json';
-  if (state.adminToken) headers['x-admin-token'] = state.adminToken;
 
   const response = await fetch(path, {
     method: options.method || 'GET',
     headers,
+    credentials: 'same-origin',
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
 
@@ -211,20 +211,12 @@ async function api(path, options = {}) {
     payload = null;
   }
 
-  if (response.status === 401 && payload?.error?.code === 'admin_auth') {
-    const token = window.prompt('This router is locked. Enter the ADMIN_TOKEN value:');
-    if (token && token.trim()) {
-      state.adminToken = token.trim();
-      localStorage.setItem('zr_admin_token', state.adminToken);
-      return api(path, options);
-    }
-  }
-
   if (!response.ok) {
     const error = new Error(
       payload?.error?.message || `Request failed (${response.status})`,
     );
     error.code = payload?.error?.code;
+    error.status = response.status;
     throw error;
   }
   return payload;
@@ -311,6 +303,10 @@ async function refresh() {
   try {
     const data = await api('/api/state');
     state.data = data;
+    state.authRequired = false;
+    hideLogin();
+    showApp();
+    $('#logoutBtn')?.classList.toggle('hidden', !data.server?.adminAuth);
     if (
       state.chat.model !== 'auto' &&
       !data.models?.some(
@@ -332,11 +328,131 @@ async function refresh() {
       renderCurrentPage();
     }
   } catch (error) {
-    if (!state.data) renderFatal(error);
-    else toast(error.message, 'error');
+    if (error.code === 'admin_auth') {
+      state.authRequired = true;
+      showLogin();
+    } else {
+      showApp();
+      if (!state.data) renderFatal(error);
+      else toast(error.message, 'error');
+    }
   } finally {
     state.refreshing = false;
   }
+}
+
+function showApp() {
+  $('#appRoot')?.classList.remove('hidden');
+}
+
+function hideLogin() {
+  const gate = $('#authGate');
+  if (!gate) return;
+  gate.classList.add('hidden');
+  gate.innerHTML = '';
+}
+
+function showLogin() {
+  const gate = $('#authGate');
+  if (!gate) return;
+
+  $('#appRoot')?.classList.add('hidden');
+  gate.classList.remove('hidden');
+  gate.innerHTML = `
+    <div class="auth-card">
+      <div class="auth-logo" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="34" height="34">
+          <defs>
+            <linearGradient id="authGradient" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#ffcb57"/>
+              <stop offset="1" stop-color="#ff7a1a"/>
+            </linearGradient>
+          </defs>
+          <rect width="32" height="32" rx="9" fill="url(#authGradient)"/>
+          <path d="M9 11h10.5a4.5 4.5 0 0 1 4.5 4.5V21" fill="none" stroke="#12141a" stroke-width="2.4" stroke-linecap="round"/>
+          <circle cx="9" cy="11" r="2.2" fill="#12141a"/>
+          <circle cx="24" cy="21" r="2.2" fill="#12141a"/>
+        </svg>
+      </div>
+      <span class="auth-badge"><span class="live-dot small"></span> Admin console</span>
+      <h1>Welcome back</h1>
+      <p>Unlock the Zelon Router dashboard with your <code>ADMIN_TOKEN</code>.</p>
+      <form class="auth-form" id="loginForm" autocomplete="on">
+        <label class="auth-label" for="loginToken">Admin token</label>
+        <div class="auth-input-wrap">
+          <input id="loginToken" name="token" type="password" autocomplete="current-password" placeholder="Enter ADMIN_TOKEN" required spellcheck="false">
+          <button class="auth-eye" id="loginEye" type="button" aria-label="Show token">show</button>
+        </div>
+        <div class="auth-error hidden" id="loginError"></div>
+        <button class="btn primary auth-submit" id="loginSubmit" type="submit">Unlock dashboard</button>
+      </form>
+      <div class="auth-note">
+        The token is the <code>ADMIN_TOKEN</code> value on the server. If the container was deployed without changing it, the compose default is <code>change-me</code>.
+      </div>
+    </div>`;
+
+  const form = $('#loginForm', gate);
+  const input = $('#loginToken', gate);
+  const errorBox = $('#loginError', gate);
+  const submit = $('#loginSubmit', gate);
+  const eye = $('#loginEye', gate);
+
+  requestAnimationFrame(() => input.focus());
+
+  eye.addEventListener('click', () => {
+    const showing = input.type === 'text';
+    input.type = showing ? 'password' : 'text';
+    eye.textContent = showing ? 'show' : 'hide';
+    input.focus();
+  });
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const token = input.value.trim();
+    if (!token) {
+      errorBox.textContent = 'Enter the admin token.';
+      errorBox.classList.remove('hidden');
+      input.focus();
+      return;
+    }
+
+    errorBox.classList.add('hidden');
+    submit.disabled = true;
+    submit.classList.add('loading');
+    submit.textContent = 'Unlocking…';
+
+    try {
+      const response = await fetch('/api/login', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(
+          payload?.error?.message || `Login failed (${response.status})`,
+        );
+      }
+
+      input.value = '';
+      hideLogin();
+      state.authRequired = false;
+      await refresh();
+      if (state.authRequired) {
+        errorBox.textContent = 'Login succeeded, but the dashboard is still locked. Check ADMIN_TOKEN on the server.';
+        errorBox.classList.remove('hidden');
+      }
+    } catch (error) {
+      errorBox.textContent = error.message || 'Could not unlock the dashboard.';
+      errorBox.classList.remove('hidden');
+      input.select();
+    } finally {
+      submit.disabled = false;
+      submit.classList.remove('loading');
+      submit.textContent = 'Unlock dashboard';
+    }
+  });
 }
 
 function renderSidebar() {
@@ -1546,10 +1662,8 @@ async function sendChat() {
   try {
     const response = await fetch('/api/playground', {
       method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        ...(state.adminToken ? { 'x-admin-token': state.adminToken } : {}),
-      },
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         messages: history,
         model: state.chat.model,
@@ -2034,6 +2148,15 @@ async function handleAction(action, button) {
       await refresh();
       return;
     }
+    case 'logout': {
+      try {
+        await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' });
+      } catch {
+        // Ignore.
+      }
+      window.location.reload();
+      return;
+    }
     case 'sync-models': {
       button.classList.add('loading');
       button.disabled = true;
@@ -2176,6 +2299,8 @@ function bindGlobalEvents() {
 
 function boot() {
   bindGlobalEvents();
+  localStorage.removeItem('zr_admin_token');
+  $('#appRoot')?.classList.add('hidden');
   if (!state.chat.sessionId) {
     state.chat.sessionId = newChatSessionId();
     localStorage.setItem('zr_pg_session', state.chat.sessionId);
@@ -2191,7 +2316,7 @@ function boot() {
   refresh();
 
   setInterval(() => {
-    if (document.hidden) return;
+    if (document.hidden || state.authRequired) return;
     if (document.body.classList.contains('modal-open')) return;
     refresh();
   }, 8000);

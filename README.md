@@ -178,13 +178,24 @@ models appear as disabled upstream and are hidden from routing.
 Press **Settings → Sync now** to refresh the catalog immediately; it also
 refreshes automatically every six hours and whenever an account is verified.
 
+## Admin login
+
+If `ADMIN_TOKEN` is set, the dashboard opens a full login screen instead of the old JavaScript prompt. A successful login creates an HttpOnly session cookie; **Lock** in the sidebar signs out. The `x-admin-token` header still works for scripts. Sessions live in memory, so restarting the server signs everyone out.
+
+If login fails:
+
+- Check the container’s actual value: `docker exec zelon-router printenv ADMIN_TOKEN`.
+- Recreate the container after changing the environment; restarting alone may keep the old value.
+- If `ADMIN_TOKEN` was never configured in Compose, the fallback is `change-me`.
+- Clear the site cookie or press **Lock** after changing the token.
+
 ## Configuration
 
 | Variable | Default | Description |
 | --- | --- | --- |
 | `PORT` | `9099` | HTTP port |
 | `HOST` | `127.0.0.1` | Bind address; use `0.0.0.0` to expose on LAN |
-| `ADMIN_TOKEN` | *(empty)* | If set, dashboard/admin API requires it (the UI prompts once) |
+| `ADMIN_TOKEN` | *(empty)* | If set, the dashboard shows a login screen and admin API requires it |
 | `BROWSER_PATH` | auto-detect | Chrome/Edge/Brave executable for one-click login |
 
 Examples (PowerShell):
@@ -243,8 +254,10 @@ The repo ships a production Docker image with Chromium + Xvfb, so browser login 
 3. **Deploy in Hostinger Docker Manager**
    - Create a **Compose** project and paste `docker-compose.image.yml`; only replace `ADMIN_TOKEN` (the public image is `ghcr.io/junaid5412/zelon-router:latest`).
    - If Docker Manager supports building from a Git repo, use `docker-compose.yml` instead.
+   - Set `ADMIN_TOKEN` in the Docker Manager environment or a local `.env` file (copy `.env.example`). The compose default is `change-me`.
    - Keep the volume `./data:/app/data` persistent. Do not recreate it on deploy.
    - Publish port `9099`; use Hostinger’s domain/reverse proxy or Cloudflare with HTTPS.
+   - Verify inside the container: `docker exec zelon-router printenv ADMIN_TOKEN`.
 4. **After first deploy**, open the dashboard → **Test** each account once. The container’s Chromium (under Xvfb) captures that server’s Cloudflare cookies. Re-run Test if you change server/IP.
 5. **Resources**: 2 GB RAM minimum (4 GB comfortable), 10+ GB disk, `shm_size: 1gb`. Only one container is needed; 2–3 devices / 2 concurrent users are well within capacity.
 6. **Backups**: back up the `data/` volume (`db.json` plus browser profiles). It contains session and Cloudflare cookies.
@@ -260,6 +273,8 @@ The image uses `BROWSER_NO_SANDBOX=1` and `BROWSER_CONTAINER=1` so Chromium runs
 | Browser login says “already connected” | That Claude account is already in the pool — remove the old entry first |
 | `Claude returned HTTP 403` / Cloudflare | Network/IP blocked; retry or use another connection |
 | `HTTP 429 — Rate limited` | Click **Test** on the account to refresh its Cloudflare cookies; add another account if Claude's message quota is actually exhausted |
+| Login screen rejects the token | Run `docker exec zelon-router printenv ADMIN_TOKEN`; rebuild/recreate after changing it. If unset in compose, the default is `change-me`. |
+| Dashboard loads but API calls return 401 | Clear the site cookies / press **Lock**, then sign in again with the current token. |
 | Model missing from the picker | Press **Settings → Sync now**; the model may be Pro-only on that account |
 | `HTTP 401` / session expired | Copy a fresh `sessionKey` and press **Test** |
 | “No Claude organization” | Open claude.ai with that session once, then re-add |

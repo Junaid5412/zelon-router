@@ -9,7 +9,7 @@ services:
     environment:
       PORT: "9099"
       HOST: "0.0.0.0"
-      ADMIN_TOKEN: "change-me"
+      ADMIN_TOKEN: "${ADMIN_TOKEN:-change-me}"
       BROWSER_PATH: "/usr/bin/chromium"
       BROWSER_NO_SANDBOX: "1"
       BROWSER_CONTAINER: "1"
