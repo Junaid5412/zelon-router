@@ -1,0 +1,29 @@
+services:
+  zelon-router:
+    image: ghcr.io/junaid5412/zelon-router:latest
+    container_name: zelon-router
+    restart: unless-stopped
+    environment:
+      PORT: "9099"
+      HOST: "0.0.0.0"
+      ADMIN_TOKEN: "${ADMIN_TOKEN:-change-me}"
+      BROWSER_PATH: "/usr/bin/chromium"
+      BROWSER_NO_SANDBOX: "1"
+      BROWSER_CONTAINER: "1"
+      DISPLAY: ":99"
+    volumes:
+      - ./data:/app/data
+    shm_size: "1gb"
+    networks:
+      - traefik-proxy
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=traefik-proxy"
+      - "traefik.http.routers.zelon-router.rule=Host(`router.example.com`)"
+      - "traefik.http.routers.zelon-router.entrypoints=websecure"
+      - "traefik.http.routers.zelon-router.tls.certresolver=letsencrypt"
+      - "traefik.http.services.zelon-router.loadbalancer.server.port=9099"
+
+networks:
+  traefik-proxy:
+    external: true

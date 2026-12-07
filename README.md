@@ -264,6 +264,18 @@ The repo ships a production Docker image with Chromium + Xvfb, so browser login 
 
 The image uses `BROWSER_NO_SANDBOX=1` and `BROWSER_CONTAINER=1` so Chromium runs inside Docker; `docker-entrypoint.sh` starts Xvfb before Node.
 
+## Domain with Traefik (Hostinger Docker Manager)
+
+Hostinger’s Traefik template is a separate Compose project that listens on **80/443**, creates the shared external Docker network `traefik-proxy`, and reads container labels to route domains and issue Let’s Encrypt certificates. Catalog apps get temporary `*.srvX.hstgr.cloud` hostnames because their templates already include those labels; a custom Compose project does **not** get a domain automatically.
+
+1. Deploy the **Traefik** template from Docker Manager → Catalog (once per VPS).
+2. Use `docker-compose.traefik.yml` for this app. Replace `router.example.com` with your subdomain and set `ADMIN_TOKEN`.
+3. Do **not** publish port `9099` when Traefik is routing; remove `ports:` so only Traefik is public.
+4. Create a DNS **A record** for the subdomain → VPS IP. With Cloudflare, use **DNS-only (gray cloud)** until the certificate is issued, then switch to **Full (strict)**.
+5. Deploy. Traefik detects the labels automatically, obtains the certificate, and routes `https://router.example.com` to port `9099` inside the container.
+
+If the shared network has a different name, check `docker network ls` and update both the network block and `traefik.docker.network`. Router/service label names must be unique (`zelon-router` here).
+
 ## Troubleshooting
 
 | Symptom | Fix |
