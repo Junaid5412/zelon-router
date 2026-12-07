@@ -1443,17 +1443,25 @@ function openAddAccount() {
       </div>
       <button class="icon-btn" data-close aria-label="Close">${ICON.close}</button>
     </div>
-    <div class="login-alt">
-      <div>
-        <strong>Sign in with browser</strong>
-        <span>Opens a Claude sign-in window — the account is captured and added automatically. No extension, no extra clicks.</span>
+    <div class="login-options">
+      <div class="login-option featured">
+        <h3>Sign in with browser</h3>
+        <p>Opens a Claude sign-in window. Sign in and the account is captured and added automatically — no extra clicks.</p>
+        <div class="option-actions">
+          <button class="btn primary" type="button" id="openBrowserWindowBtn">Open sign-in window</button>
+        </div>
       </div>
-      <div class="login-alt-actions">
-        <button type="button" class="btn primary" id="openBrowserWindowBtn">Open sign-in window</button>
-        ${claudeLoginLink()}
+
+      <div class="login-option">
+        <h3>Chrome extension</h3>
+        <p>Sign in on your own browser, then send the session to the router. Best for VPS or remote setups.</p>
+        <div class="option-actions">
+          <a class="btn ghost" href="/zelon-capture-extension.zip" download>Download extension</a>
+          ${claudeLoginLink()}
+        </div>
+        <small>Unzip → <code>chrome://extensions</code> → Developer mode → Load unpacked. After signing in: extension icon → <strong>Send current session</strong>.</small>
       </div>
     </div>
-    <div class="connection-options"><button type="button" class="btn tiny ghost" id="browserLoginBtn">Other connection options</button></div>
     <div class="or-divider"><span>or paste a sessionKey</span></div>
     <form class="form" id="addAccountForm">
       <label class="field">
@@ -1486,11 +1494,6 @@ function openAddAccount() {
     {
       onMount({ root, close }) {
         const form = $('#addAccountForm', root);
-        $('#browserLoginBtn', root).addEventListener('click', () => {
-          const name = $('#addAccountForm [name="name"]', root)?.value || '';
-          close();
-          openBrowserLoginOptions(name);
-        });
         const openBrowserWindowBtn = $('#openBrowserWindowBtn', root);
         if (openBrowserWindowBtn) {
           openBrowserWindowBtn.addEventListener('click', () => {
