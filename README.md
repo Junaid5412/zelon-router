@@ -230,7 +230,7 @@ The repo ships a production Docker image with Chromium + Xvfb, so browser login 
 
 1. **Push the folder to GitHub** (private is fine).
 2. **Build the image**
-   - GitHub Actions (`.github/workflows/docker.yml`) builds `ghcr.io/<owner>/<repo>:latest` on push to `main`/`master`.
+   - GitHub Actions (`.github/workflows/docker.yml`) builds `ghcr.io/junaid5412/zelon-router:latest` on push to `main`/`master`.
    - Either make that package public, or add GitHub Container Registry credentials in Docker Manager.
    - Alternatively SSH into the VPS and run:
      ```bash
@@ -241,7 +241,7 @@ The repo ships a production Docker image with Chromium + Xvfb, so browser login 
      docker compose -f docker-compose.local.yml up -d --build
      ```
 3. **Deploy in Hostinger Docker Manager**
-   - Create a **Compose** project and paste `docker-compose.image.yml`; replace `ghcr.io/OWNER/REPO:latest` and `ADMIN_TOKEN`.
+   - Create a **Compose** project and paste `docker-compose.image.yml`; only replace `ADMIN_TOKEN` (the public image is `ghcr.io/junaid5412/zelon-router:latest`).
    - If Docker Manager supports building from a Git repo, use `docker-compose.yml` instead.
    - Keep the volume `./data:/app/data` persistent. Do not recreate it on deploy.
    - Publish port `9099`; use Hostinger’s domain/reverse proxy or Cloudflare with HTTPS.

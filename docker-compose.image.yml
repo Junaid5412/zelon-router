@@ -1,6 +1,6 @@
 services:
   zelon-router:
-    image: ghcr.io/OWNER/REPO:latest
+    image: ghcr.io/junaid5412/zelon-router:latest
     container_name: zelon-router
     restart: unless-stopped
     ports:
