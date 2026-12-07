@@ -21,6 +21,14 @@ import {
   verifySession,
 } from './lib/auth.js';
 import { CORS_HEADERS, readJson, sendError, sendJson } from './lib/http.js';
+import {
+  clientIp,
+  encryptionInfo,
+  getSecurityEvents,
+  isIpAllowed,
+  parseAllowlist,
+  recordSecurityEvent,
+} from './lib/security.js';
 
 const NODE_MAJOR = Number(process.versions.node.split('.')[0]);
 if (NODE_MAJOR < 22) {
@@ -35,10 +43,21 @@ const HOST = process.env.HOST || '127.0.0.1';
 const ADMIN_TOKEN = String(process.env.ADMIN_TOKEN || '').trim();
 const DISPLAY_HOST = HOST === '0.0.0.0' ? 'localhost' : HOST;
 
+// Security hardening (all optional, env-driven).
+const TRUST_PROXY = String(process.env.TRUST_PROXY || '').trim() === '1';
+const CLIENT_IP_HEADER = String(process.env.CLIENT_IP_HEADER || 'x-forwarded-for');
+const ADMIN_IP_ALLOWLIST = parseAllowlist(process.env.ADMIN_IP_ALLOWLIST);
+const isPublic = !new Set(['127.0.0.1', 'localhost', '[::1]', '::1']).has(HOST);
+
 const localHosts = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
 const placeholderTokens = new Set(['change-me', 'replace-with-a-long-random-token']);
 if ((!localHosts.has(HOST) && !ADMIN_TOKEN) || placeholderTokens.has(ADMIN_TOKEN)) {
   console.error('Set ADMIN_TOKEN to a private value before starting a network listener or using Docker.');
+  process.exit(1);
+}
+// A public listener must use a strong token (at least 16 chars of non-repeating entropy).
+if (isPublic && ADMIN_TOKEN && ADMIN_TOKEN.length < 16) {
+  console.error('ADMIN_TOKEN is too short for a public host. Use at least 32 random hex chars.');
   process.exit(1);
 }
 
@@ -93,14 +112,30 @@ function isSecureRequest(req) {
   );
 }
 
-function isAdminAuthenticated(req) {
-  if (!ADMIN_TOKEN) return true;
+function isAdminAuthenticated(req, ip) {
+  if (!ADMIN_TOKEN) {
+    // No token configured (local dev only); still honour an IP allow-list if set.
+    if (ADMIN_IP_ALLOWLIST.length && ip) {
+      const allowed = isIpAllowed(ip, ADMIN_IP_ALLOWLIST);
+      if (!allowed) recordSecurityEvent({ type: 'admin_ip_denied', ip, ua: req.headers['user-agent'] });
+      return allowed;
+    }
+    return true;
+  }
 
   const headerToken = String(req.headers['x-admin-token'] || '');
-  if (safeEqual(headerToken, ADMIN_TOKEN)) return true;
+  const cookieAuth = verifySession(parseCookies(req.headers.cookie)[ADMIN_COOKIE]);
+  const tokenAuth = safeEqual(headerToken, ADMIN_TOKEN) || cookieAuth;
 
-  const cookies = parseCookies(req.headers.cookie);
-  return verifySession(cookies[ADMIN_COOKIE]);
+  if (ADMIN_IP_ALLOWLIST.length && ip) {
+    const allowed = isIpAllowed(ip, ADMIN_IP_ALLOWLIST);
+    if (!allowed) {
+      recordSecurityEvent({ type: 'admin_ip_denied', ip, ua: req.headers['user-agent'] });
+      return false;
+    }
+    return tokenAuth;
+  }
+  return tokenAuth;
 }
 
 function serveStatic(res, route) {
@@ -143,6 +178,11 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('referrer-policy', 'no-referrer');
   res.setHeader('x-frame-options', 'DENY');
   res.setHeader('content-security-policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+  if (isSecureRequest(req)) {
+    res.setHeader('strict-transport-security', 'max-age=63072000; includeSubDomains; preload');
+  }
+
+  const realIp = clientIp(req, { trustProxy: TRUST_PROXY, clientIpHeader: CLIENT_IP_HEADER });
 
   try {
     const protocol = isSecureRequest(req) ? 'https:' : 'http:';
@@ -193,19 +233,29 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/auth-status' && method === 'GET') {
       return sendJson(res, 200, {
         required: Boolean(ADMIN_TOKEN),
-        authenticated: Boolean(ADMIN_TOKEN) ? isAdminAuthenticated(req) : true,
+        authenticated: Boolean(ADMIN_TOKEN) ? isAdminAuthenticated(req, realIp) : true,
         version: VERSION,
+        security: encryptionInfo(),
       });
+    }
+
+    if (pathname === '/api/security/events' && method === 'GET') {
+      if (!isAdminAuthenticated(req, realIp)) {
+        return sendJson(res, 401, { error: { message: 'Admin login required.', code: 'admin_auth' } });
+      }
+      const limit = Math.min(500, Number(new URL(req.url, 'http://x').searchParams.get('limit')) || 100);
+      return sendJson(res, 200, { events: getSecurityEvents(limit), encryption: encryptionInfo() });
     }
 
     if (pathname === '/api/login' && method === 'POST') {
       if (!ADMIN_TOKEN) return sendJson(res, 200, { ok: true, required: false });
 
-      const address = req.socket.remoteAddress;
+      const address = realIp || req.socket.remoteAddress;
       const now = Date.now();
       const attempt = loginFailures.get(address);
       if (attempt?.until > now && attempt.count >= 10) {
         res.setHeader('retry-after', String(Math.ceil((attempt.until - now) / 1000)));
+        recordSecurityEvent({ type: 'login_blocked', ip: address, ua: req.headers['user-agent'] });
         return sendJson(res, 429, { error: { message: 'Too many sign-in attempts. Try again after five minutes.' } });
       }
       const body = await readJson(req, 4096);
@@ -213,6 +263,7 @@ const server = http.createServer(async (req, res) => {
         const failure = loginFailures.get(address);
         if (failure?.until > Date.now()) failure.count += 1;
         else loginFailures.set(address, { count: 1, until: Date.now() + 300_000 });
+        recordSecurityEvent({ type: 'login_failed', ip: address, ua: req.headers['user-agent'] });
         return sendJson(res, 401, {
           error: {
             message: 'Invalid admin token.',
@@ -223,6 +274,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       loginFailures.delete(address);
+      recordSecurityEvent({ type: 'login_ok', ip: address });
       return sendJson(
         res,
         200,
@@ -247,7 +299,14 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname.startsWith('/api/')) {
-      if (!isAdminAuthenticated(req)) {
+      if (!isAdminAuthenticated(req, realIp)) {
+        recordSecurityEvent({
+          type: 'admin_unauthorized',
+          ip: realIp,
+          path: pathname,
+          method,
+          ua: req.headers['user-agent'],
+        });
         return sendJson(res, 401, {
           error: {
             message: 'Admin login required.',
