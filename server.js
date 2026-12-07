@@ -51,6 +51,10 @@ const STATIC_FILES = new Map([
     '/remote-login.js',
     { file: 'remote-login.js', type: 'text/javascript; charset=utf-8' },
   ],
+  [
+    '/zelon-capture-extension.zip',
+    { file: 'zelon-capture-extension.zip', type: 'application/zip' },
+  ],
 ]);
 
 const staticCache = new Map();

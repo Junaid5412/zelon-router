@@ -40,7 +40,7 @@ The server binds to `127.0.0.1` only by default. Data is stored in `data/db.json
 
 The capture extension signs in with your **own Chrome**, so there is no server CAPTCHA and no slow remote screen.
 
-1. Install the extension once: download the repo, open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select the `extension` folder.
+1. Install the extension once: in the dashboard click **Browser login → Download extension**, unzip it, open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select the unzipped folder.
 2. Open the extension → **Extension settings**, enter your router URL (no `/v1`) and `ADMIN_TOKEN`, then **Save & test**.
 3. Click **Open Claude login** and sign in normally.
 4. Click the extension icon → **Send current session**. The router verifies the account, stores its cookies, and syncs models.

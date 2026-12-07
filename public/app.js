@@ -1193,10 +1193,10 @@ function openBrowserLoginOptions(prefillName = '') {
         <h3>Sign in with your own Chrome</h3>
         <p>No server CAPTCHA and no slow screen. Install the small capture extension once, sign in at claude.ai in your normal browser, then send the session to this router.</p>
         <div class="option-actions">
-          <a class="btn primary" href="https://github.com/Junaid5412/zelon-router/tree/main/extension" target="_blank" rel="noreferrer">Get extension</a>
+          <a class="btn primary" href="/zelon-capture-extension.zip" download>Download extension</a>
           <button class="btn ghost" type="button" id="openClaudeLogin">Open Claude login</button>
         </div>
-        <small>After signing in: extension icon → <strong>Send current session</strong>.</small>
+        <small>Unzip → <code>chrome://extensions</code> → Developer mode → Load unpacked. After signing in: extension icon → <strong>Send current session</strong>.</small>
       </div>
 
       <div class="login-option">
