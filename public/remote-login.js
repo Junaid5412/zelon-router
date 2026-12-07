@@ -252,11 +252,15 @@ async function postInput(input) {
 
 function imagePoint(event) {
   const rect = frame.getBoundingClientRect();
-  const width = state.frameWidth || frame.naturalWidth || rect.width;
-  const height = state.frameHeight || frame.naturalHeight || rect.height;
+  // The sign-in image is sized to hug its content (no letterbox), so the
+  // rendered box == the visible screen. Map the click through the box onto
+  // the remote coordinate space, which is the screenshot's own pixels.
+  const targetW = frame.naturalWidth || state.frameWidth || rect.width;
+  const targetH = frame.naturalHeight || state.frameHeight || rect.height;
+  if (!targetW || !targetH) return { x: 0, y: 0 };
   return {
-    x: Math.round(((event.clientX - rect.left) / rect.width) * width),
-    y: Math.round(((event.clientY - rect.top) / rect.height) * height),
+    x: Math.max(0, Math.round(((event.clientX - rect.left) / rect.width) * targetW)),
+    y: Math.max(0, Math.round(((event.clientY - rect.top) / rect.height) * targetH)),
   };
 }
 
