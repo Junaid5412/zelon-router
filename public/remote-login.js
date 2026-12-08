@@ -13,6 +13,11 @@ const state = {
 };
 
 const name = new URLSearchParams(location.search).get('name') || '';
+const provider =
+  new URLSearchParams(location.search).get('provider') === 'deepseek'
+    ? 'deepseek'
+    : 'claude';
+const providerLabel = provider === 'deepseek' ? 'DeepSeek' : 'Claude';
 // When opened as the compact VPS popup window, render a small centered card.
 const compact = new URLSearchParams(location.search).get('compact') === '1';
 if (compact) document.getElementById('remotePage')?.classList.add('compact');
@@ -108,7 +113,7 @@ async function startLogin() {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, provider }),
     });
     const payload = await response.json().catch(() => null);
 
@@ -160,13 +165,13 @@ async function pollStatus() {
     const login = payload.login;
     if (login.status === 'validating') {
       setBadge('warn', 'Verifying account…');
-      hint.textContent = 'Session found. Verifying the Claude account…';
+      hint.textContent = `Session found. Verifying the ${providerLabel} account…`;
     } else if (login.status === 'ready') {
       state.finished = true;
       stopTimers();
       setBadge('ok', 'Connected');
       hint.textContent = 'Account connected. You can close this tab.';
-      const label = login.account?.name || 'Claude account';
+      const label = login.account?.name || `${providerLabel} account`;
       setOverlay('success', 'Account connected', `${label} is now part of your pool.`);
       try {
         channel?.postMessage({ type: 'connected', account: label });

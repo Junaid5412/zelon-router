@@ -3,10 +3,15 @@ const $ = (selector) => document.querySelector(selector);
 const statusBox = $('#status');
 const captureButton = $('#capture');
 const dashboardLink = $('#dashboard');
+const openButton = $('#openClaude');
 
 function setStatus(message, tone = '') {
   statusBox.textContent = message;
   statusBox.className = `status ${tone}`.trim();
+}
+
+function providerName(provider) {
+  return provider === 'deepseek' ? 'DeepSeek' : 'Claude';
 }
 
 async function getSettings() {
@@ -38,17 +43,45 @@ async function ensurePermission(routerUrl) {
   return true;
 }
 
-async function requireActiveClaudeTab() {
+function providerForUrl(raw) {
+  try {
+    const origin = new URL(raw).origin;
+    if (origin === 'https://claude.ai') return 'claude';
+    if (origin === 'https://chat.deepseek.com') return 'deepseek';
+  } catch {
+    // Ignore invalid URLs.
+  }
+  return null;
+}
+
+async function requireActiveAccountTab() {
   const currentWindow = await chrome.windows.getCurrent();
   if (currentWindow.incognito || chrome.extension.inIncognitoContext) {
     throw new Error('Session sharing is disabled in incognito. Use a separate Chrome profile for your other account.');
   }
   const [tab] = await chrome.tabs.query({ active: true, windowId: currentWindow.id });
-  if (!tab || tab.windowId !== currentWindow.id || tab.incognito !== false ||
-      !tab.url || new URL(tab.url).origin !== 'https://claude.ai' || tab.pendingUrl) {
-    throw new Error('Open the extension on the Claude tab that shows the account you want to connect.');
+  const provider = tab ? providerForUrl(tab.url) : null;
+  if (!tab || tab.windowId !== currentWindow.id || tab.incognito !== false || !provider || tab.pendingUrl) {
+    throw new Error('Open the extension on the Claude or DeepSeek tab that shows the account you want to connect.');
   }
-  return tab;
+  return { tab, provider };
+}
+
+async function readDeepSeekToken(tabId) {
+  const [injection] = await chrome.scripting.executeScript({
+    target: { tabId },
+    func: () => {
+      try {
+        const raw = localStorage.getItem('userToken');
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return typeof parsed === 'string' ? parsed : (parsed && parsed.value) || null;
+      } catch {
+        return null;
+      }
+    },
+  });
+  return injection?.result || '';
 }
 
 async function captureSession() {
@@ -56,27 +89,37 @@ async function captureSession() {
   captureButton.disabled = true;
 
   try {
-    const tab = await requireActiveClaudeTab();
+    const { tab, provider } = await requireActiveAccountTab();
     const settings = await getSettings();
     const routerUrl = normalizeRouter(settings.routerUrl);
     if (!routerUrl || !settings.adminToken) {
       throw new Error('Open extension settings and add the router URL and admin token.');
     }
     await ensurePermission(routerUrl);
-    setStatus('Checking the current profile…');
-    const sessions = await chrome.cookies.getAll({ url: 'https://claude.ai/', name: 'sessionKey' });
-    if (sessions.length > 1) {
-      throw new Error('This profile has conflicting Claude sessions. Use a separate browser profile for each account.');
-    }
-    const [session] = sessions;
-    if (!session?.value) {
-      setStatus('No Claude session found. Sign in at claude.ai in this browser first.', 'err');
-      return;
+    setStatus(`Checking the current ${providerName(provider)} profile…`);
+
+    let sessionKey = '';
+    if (provider === 'deepseek') {
+      sessionKey = await readDeepSeekToken(tab.id);
+      if (!sessionKey) {
+        setStatus('No DeepSeek token found. Sign in at chat.deepseek.com in this browser first.', 'err');
+        return;
+      }
+    } else {
+      const sessions = await chrome.cookies.getAll({ url: 'https://claude.ai/', name: 'sessionKey' });
+      if (sessions.length > 1) {
+        throw new Error('This profile has conflicting Claude sessions. Use a separate browser profile for each account.');
+      }
+      sessionKey = sessions[0]?.value || '';
+      if (!sessionKey) {
+        setStatus('No Claude session found. Sign in at claude.ai in this browser first.', 'err');
+        return;
+      }
     }
 
-    const selected = await requireActiveClaudeTab();
-    if (tab.id !== selected.id || tab.windowId !== selected.windowId) {
-      throw new Error('The selected tab changed. Open the extension again on the intended Claude tab.');
+    const selected = await requireActiveAccountTab();
+    if (tab.id !== selected.tab.id || tab.windowId !== selected.tab.windowId) {
+      throw new Error('The selected tab changed. Open the extension again on the intended account tab.');
     }
     setStatus('Sending session to the router…');
 
@@ -88,7 +131,8 @@ async function captureSession() {
         'x-admin-token': settings.adminToken,
       },
       body: JSON.stringify({
-        sessionKey: session.value,
+        provider,
+        sessionKey,
         name: settings.accountName,
       }),
     });
@@ -100,7 +144,7 @@ async function captureSession() {
 
     const account = payload.account;
     setStatus(
-      `Connected: ${account?.name || 'Claude account'}. You can close this popup.`,
+      `Connected: ${account?.name || `${providerName(provider)} account`}. You can close this popup.`,
       'ok',
     );
     captureButton.hidden = true;
@@ -113,9 +157,14 @@ async function captureSession() {
   }
 }
 
-$('#openClaude').addEventListener('click', async () => {
-  await chrome.tabs.create({ url: 'https://claude.ai/login' });
-  setStatus('Claude login opened in a new tab. Sign in, then click Send current session.');
+openButton.addEventListener('click', async () => {
+  const current = await requireActiveAccountTab().catch(() => null);
+  const provider = current?.provider || 'claude';
+  const url = provider === 'deepseek'
+    ? 'https://chat.deepseek.com/sign_in'
+    : 'https://claude.ai/login';
+  await chrome.tabs.create({ url });
+  setStatus(`${providerName(provider)} login opened in a new tab. Sign in, then click Send current session.`);
 });
 
 captureButton.addEventListener('click', captureSession);
@@ -123,17 +172,18 @@ captureButton.addEventListener('click', captureSession);
 $('#settings').addEventListener('click', () => chrome.runtime.openOptionsPage());
 
 async function initialize() {
-  await requireActiveClaudeTab();
+  const { provider } = await requireActiveAccountTab();
   const settings = await getSettings();
   const routerUrl = normalizeRouter(settings.routerUrl);
+  openButton.textContent = `Open ${providerName(provider)} login`;
   if (!routerUrl || !settings.adminToken) {
     setStatus('Set your router URL and ADMIN_TOKEN in extension settings.', 'err');
   } else {
-    setStatus(`Check the account shown in this Claude tab before sharing with ${routerUrl}.`);
+    setStatus(`Check the ${providerName(provider)} account shown in this tab before sharing with ${routerUrl}.`);
     captureButton.disabled = false;
   }
 }
 
 initialize().catch(error => {
-  setStatus(error.message || 'Could not identify the active Claude tab.', 'err');
+  setStatus(error.message || 'Could not identify the active account tab.', 'err');
 });

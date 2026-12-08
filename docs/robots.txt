@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://junaid5412.github.io/zelon-router/sitemap.xml

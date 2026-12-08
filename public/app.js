@@ -10,7 +10,7 @@ const PAGES = {
   },
   accounts: {
     title: 'Accounts',
-    subtitle: 'Connect and manage free Claude web sessions.',
+    subtitle: 'Connect and manage free Claude and DeepSeek web sessions.',
   },
   keys: {
     title: 'API Keys',
@@ -192,6 +192,20 @@ function initials(name) {
       .map((word) => word[0].toUpperCase())
       .join('') || '?'
   );
+}
+
+function providerOf(account) {
+  return account?.provider === 'deepseek' ? 'deepseek' : 'claude';
+}
+
+function providerName(provider) {
+  return provider === 'deepseek' ? 'DeepSeek' : 'Claude';
+}
+
+function providerSignInUrl(provider) {
+  return provider === 'deepseek'
+    ? 'https://chat.deepseek.com/sign_in'
+    : 'https://claude.ai/login';
 }
 
 function statusBadge(account) {
@@ -406,7 +420,7 @@ function showLogin() {
         <div class="auth-headline">
           <span class="auth-badge"><span class="live-dot small"></span> Zelon Router · admin</span>
           <h1>Unlock the dashboard</h1>
-          <p>Enter your <code>ADMIN_TOKEN</code> to manage the Claude pool, API keys and routing.</p>
+          <p>Enter your <code>ADMIN_TOKEN</code> to manage the account pool, API keys and routing.</p>
         </div>
       </div>
 
@@ -754,16 +768,23 @@ function meterWidth(window) {
 }
 
 function accountUsageHTML(account) {
+  const provider = providerOf(account);
   return `
     <div class="usage-account">
       <div class="usage-top">
         <strong>${esc(account.name)}</strong>
         <span class="pill subtle">${esc(
-          account.usage?.representativeClaim?.replace('_', ' ') ||
-            (account.usage ? account.usage.type || 'within limit' : 'no usage data'),
+          provider === 'deepseek'
+            ? 'deepseek web'
+            : account.usage?.representativeClaim?.replace('_', ' ') ||
+                (account.usage ? account.usage.type || 'within limit' : 'no usage data'),
         )}</span>
       </div>
-      ${usageMetersHTML(account)}
+      ${
+        provider === 'deepseek'
+          ? '<div class="usage-empty">DeepSeek free web accounts do not expose a usage endpoint. Request and estimated token counters still update after each reply.</div>'
+          : usageMetersHTML(account)
+      }
       ${(() => { const c = cacheSummary(account.cache); return c ? `<div class="usage-cache">${esc(c)}</div>` : ''; })()}
     </div>`;
 }
@@ -972,7 +993,7 @@ function renderOverview() {
             : `<div class="empty" style="padding:38px 20px">
                  <div class="empty-mark">${ICON.users}</div>
                  <h3>No accounts connected</h3>
-                 <p>Add a Claude session to start routing requests.</p>
+                 <p>Add a Claude or DeepSeek session to start routing requests.</p>
                  <button class="btn primary" data-action="add-account">Connect account</button>
                </div>`
         }
@@ -993,7 +1014,7 @@ function renderOverview() {
       <div class="card-head">
         <div>
           <h3>Plan limits</h3>
-          <p>Claude's 5-hour and weekly usage, updated after each reply.</p>
+          <p>Claude's 5-hour and weekly usage, updated after each reply. DeepSeek web accounts have no usage windows.</p>
         </div>
         <button class="btn tiny ghost" data-goto="accounts">Account details</button>
       </div>
@@ -1072,11 +1093,22 @@ function accountsTable(accounts) {
                     <div class="avatar">${esc(initials(account.name))}</div>
                     <div>
                       <strong>${esc(account.name)}</strong>
-                      <span>${esc(account.orgName || account.orgId || 'Organization not resolved')}${
+                      <span>${esc(
+                        `${providerName(providerOf(account))} · ${
+                          account.orgName || account.orgId ||
+                          (providerOf(account) === 'deepseek' ? 'verified' : 'Organization not resolved')
+                        }`,
+                      )}${
                         account.models?.total
                           ? ` · ${account.models.available}/${account.models.total} models`
                           : ''
-                      }${account.cookies?.cloudflare ? ' · CF ready' : ' · CF missing'}</span>
+                      }${providerOf(account) === 'claude'
+                        ? account.cookies?.cloudflare
+                          ? ' · CF ready'
+                          : ' · CF missing'
+                        : account.cookies?.cloudflare
+                          ? ' · browser cookies'
+                          : ''}</span>
                       ${
                         account.lastError
                           ? `<span class="err-line" title="${esc(account.lastError)}">${esc(truncateText(account.lastError, 64))}</span>`
@@ -1098,7 +1130,7 @@ function accountsTable(accounts) {
                 <td data-label="Last used" class="muted">${esc(timeAgo(account.stats.lastUsedAt))}</td>
                 <td data-label="Actions">
                   <div class="actions">
-                    <button class="btn tiny ghost" data-action="test-account" data-id="${esc(account.id)}" title="Verify the session and refresh Claude Cloudflare cookies">Test</button>
+                    <button class="btn tiny ghost" data-action="test-account" data-id="${esc(account.id)}" title="Verify the session and refresh its browser cookies">Test</button>
                     <button class="switch" data-action="toggle-account" data-id="${esc(account.id)}" title="${account.enabled ? 'Disable account' : 'Enable account'}" aria-label="${account.enabled ? 'Disable account' : 'Enable account'}">
                       <span class="${account.enabled ? 'on' : ''}"></span>
                     </button>
@@ -1113,16 +1145,20 @@ function accountsTable(accounts) {
     </div>`;
 }
 
+function providerLoginLink(provider = 'claude') {
+  return `<a class="btn ghost" href="${providerSignInUrl(provider)}" target="_blank" rel="noopener noreferrer">${ICON.browser} Log in to ${providerName(provider)}</a>`;
+}
+
 function claudeLoginLink() {
-  return `<a class="btn ghost" href="https://claude.ai/login" target="_blank" rel="noopener noreferrer">${ICON.browser} Log in to Claude</a>`;
+  return providerLoginLink('claude');
 }
 
 function emptyAccounts() {
   return `
     <div class="empty">
       <div class="empty-mark">${ICON.users}</div>
-      <h3>Connect your first Claude account</h3>
-      <p>Add the <code>sessionKey</code> cookie from a free claude.ai account. The router will rotate it behind one API.</p>
+      <h3>Connect your first account</h3>
+      <p>Add a free Claude <code>sessionKey</code> or DeepSeek <code>userToken</code>. The router pools them behind one API.</p>
       <button class="btn primary" data-action="add-account">Add account</button>
     </div>`;
 }
@@ -1150,12 +1186,12 @@ function renderAccounts() {
     <div class="page-head">
       <div>
         <h2>Connected accounts <span class="count-chip">${data.accounts.length}</span></h2>
-        <p>Use <strong>Sign in with browser</strong> to open a Claude window and add the account automatically — or paste a sessionKey under Add account.</p>
+        <p>Use <strong>Sign in with browser</strong> to add a Claude or DeepSeek account automatically — or paste a session token under Add account.</p>
       </div>
       <div class="head-actions">
         <button class="btn ghost" data-action="import-accounts">${ICON.upload} Import</button>
         <button class="btn ghost" data-action="export-accounts">${ICON.download} Export</button>
-        <button class="btn ghost" data-action="browser-login" title="Open a Claude sign-in window; the account is captured and added automatically">${ICON.browser} Sign in with browser</button>
+        <button class="btn ghost" data-action="browser-login" title="Open a Claude or DeepSeek sign-in window; the account is captured and added automatically">${ICON.browser} Sign in with browser</button>
         <button class="btn primary" data-action="add-account">${ICON.plus} Add account</button>
       </div>
     </div>
@@ -1176,7 +1212,7 @@ function renderAccounts() {
       <div class="card-head">
         <div>
           <h3>Plan usage</h3>
-          <p>Claude reports these windows after each reply. Free accounts use a 5-hour and a 7-day window.</p>
+          <p>Claude reports 5-hour and 7-day windows after each reply. DeepSeek free web accounts do not expose usage windows.</p>
         </div>
         <span class="pill subtle">live</span>
       </div>
@@ -1210,18 +1246,18 @@ function renderAccounts() {
       <div class="card info-card">
         <div class="card-head">
           <div>
-            <h3>How to get a session key</h3>
+            <h3>How to add an account</h3>
             <p>About 30 seconds per account.</p>
           </div>
         </div>
         <ol class="steps">
-          <li><span>1</span><div>Open <strong>claude.ai</strong> in your browser and sign in with the free account you want to pool.</div></li>
-          <li><span>2</span><div>Open DevTools (<strong>F12</strong>) → <strong>Application</strong> → <strong>Cookies</strong> → <strong>https://claude.ai</strong>.</div></li>
-          <li><span>3</span><div>Copy the value of the cookie named <code>sessionKey</code>. It starts with <code>sk-ant-sid01-</code>.</div></li>
-          <li><span>4</span><div>Paste it into <strong>Add account</strong>. The router verifies the session and detects the organization.</div></li>
+          <li><span>1</span><div>Open <strong>claude.ai</strong> or <strong>chat.deepseek.com</strong> and sign in with the free account you want to pool.</div></li>
+          <li><span>2</span><div>Claude: DevTools (<strong>F12</strong>) → <strong>Application</strong> → <strong>Cookies</strong> → <strong>https://claude.ai</strong> → copy <code>sessionKey</code>.</div></li>
+          <li><span>3</span><div>DeepSeek: DevTools (<strong>F12</strong>) → <strong>Application</strong> → <strong>Local Storage</strong> → <strong>https://chat.deepseek.com</strong> → copy the <code>userToken</code> <code>value</code>.</div></li>
+          <li><span>4</span><div>Paste it into <strong>Add account</strong> with the matching provider. The router verifies the session and loads its models.</div></li>
         </ol>
         <div class="callout warn">
-          These are unofficial web sessions. Use accounts you own. Anthropic may rate-limit, expire sessions, or flag automation at any time.
+          These are unofficial web sessions. Use accounts you own. Claude and DeepSeek may rate-limit, expire sessions, or flag automation at any time.
         </div>
       </div>
 
@@ -1290,7 +1326,7 @@ function openExportAccounts() {
     <div class="modal-head">
       <div>
         <h2>Export accounts</h2>
-        <p>Download a JSON backup of Claude sessions and cookies.</p>
+        <p>Download a JSON backup of web sessions and cookies.</p>
       </div>
       <button class="icon-btn" data-close aria-label="Close">${ICON.close}</button>
     </div>
@@ -1371,7 +1407,7 @@ function openImportAccounts() {
         </label>
         <label class="checkline" style="padding:14px 0 0">
           <input type="checkbox" id="importVerify">
-          Verify sessions with Claude (slower)
+          Verify sessions when importing (slower)
         </label>
       </div>
 
@@ -1507,15 +1543,22 @@ function openAddAccount() {
     `
     <div class="modal-head">
       <div>
-        <h2>Add Claude account</h2>
-        <p>Sign in with the browser, or paste a sessionKey cookie.</p>
+        <h2 id="addAccountTitle">Add account</h2>
+        <p id="addAccountSubtitle">Sign in with the browser, or paste a web-session token.</p>
       </div>
       <button class="icon-btn" data-close aria-label="Close">${ICON.close}</button>
     </div>
+    <label class="field">
+      <span>Provider</span>
+      <select id="accountProvider" name="provider">
+        <option value="claude">Claude · claude.ai</option>
+        <option value="deepseek">DeepSeek · chat.deepseek.com</option>
+      </select>
+    </label>
     <div class="login-options">
       <div class="login-option featured">
         <h3>Sign in with browser</h3>
-        <p>Opens a Claude sign-in window. Sign in and the account is captured and added automatically — no extra clicks.</p>
+        <p id="browserLoginNote">Opens a sign-in window. Sign in and the account is captured and added automatically — no extra clicks.</p>
         <div class="option-actions">
           <button class="btn primary" type="button" id="openBrowserWindowBtn">Open sign-in window</button>
         </div>
@@ -1526,26 +1569,27 @@ function openAddAccount() {
         <p>Sign in on your own browser, then send the session to the router. Best for VPS or remote setups.</p>
         <div class="option-actions">
           <a class="btn ghost" href="/zelon-capture-extension.zip" download>Download extension</a>
-          ${claudeLoginLink()}
+          ${providerLoginLink('claude')}
+          ${providerLoginLink('deepseek')}
         </div>
         <small>Unzip → <code>chrome://extensions</code> → Developer mode → Load unpacked. After signing in: extension icon → <strong>Send current session</strong>.</small>
       </div>
     </div>
-    <div class="or-divider"><span>or paste a sessionKey</span></div>
+    <div class="or-divider"><span id="tokenDivider">or paste a sessionKey</span></div>
     <form class="form" id="addAccountForm">
       <label class="field">
         <span>Account label</span>
-        <input name="name" placeholder="Claude account 1" maxlength="60" autocomplete="off">
+        <input name="name" id="accountName" placeholder="Claude account 1" maxlength="60" autocomplete="off">
       </label>
       <label class="field">
-        <span>sessionKey cookie</span>
-        <textarea name="sessionKey" rows="4" placeholder="sk-ant-sid01-…  (one per line to add several accounts)" required spellcheck="false"></textarea>
-        <small>DevTools → Application → Cookies → claude.ai → <code>sessionKey</code>. Paste one key per line to add multiple accounts at once. Values are stored only in <code>data/db.json</code> on this machine.</small>
+        <span id="sessionLabel">sessionKey cookie</span>
+        <textarea name="sessionKey" id="sessionValue" rows="4" placeholder="sk-ant-sid01-…  (one per line to add several accounts)" required spellcheck="false"></textarea>
+        <small id="sessionHelp">DevTools → Application → Cookies → claude.ai → <code>sessionKey</code>. Paste one key per line to add multiple accounts at once. Values are stored only in <code>data/db.json</code> on this machine.</small>
       </label>
-      <details class="advanced">
+      <details class="advanced" id="advancedOptions">
         <summary>Advanced options</summary>
         <label class="field">
-          <span>Organization ID (optional)</span>
+          <span>Claude organization ID (optional)</span>
           <input name="orgId" placeholder="Auto-detected from the session" spellcheck="false" autocomplete="off">
         </label>
         <label class="checkline" style="padding:0">
@@ -1563,12 +1607,59 @@ function openAddAccount() {
     {
       onMount({ root, close }) {
         const form = $('#addAccountForm', root);
+        const providerSelect = $('#accountProvider', root);
         const openBrowserWindowBtn = $('#openBrowserWindowBtn', root);
+        const title = $('#addAccountTitle', root);
+        const subtitle = $('#addAccountSubtitle', root);
+        const browserNote = $('#browserLoginNote', root);
+        const divider = $('#tokenDivider', root);
+        const sessionLabel = $('#sessionLabel', root);
+        const sessionValue = $('#sessionValue', root);
+        const sessionHelp = $('#sessionHelp', root);
+        const nameInput = $('#accountName', root);
+        const advanced = $('#advancedOptions', root);
+
+        let provider = 'claude';
+
+        function syncProvider() {
+          provider = providerSelect.value === 'deepseek' ? 'deepseek' : 'claude';
+          const label = providerName(provider);
+          title.textContent = `Add ${label} account`;
+          subtitle.textContent =
+            provider === 'deepseek'
+              ? 'Sign in with the browser, or paste the chat.deepseek.com userToken.'
+              : 'Sign in with the browser, or paste a sessionKey cookie.';
+          browserNote.textContent = `Opens a ${label} sign-in window. Sign in and the account is captured and added automatically — no extra clicks.`;
+          openBrowserWindowBtn.textContent = `Open ${label} sign-in window`;
+          divider.textContent =
+            provider === 'deepseek' ? 'or paste a userToken' : 'or paste a sessionKey';
+          sessionLabel.textContent =
+            provider === 'deepseek' ? 'userToken (localStorage)' : 'sessionKey cookie';
+          nameInput.placeholder =
+            provider === 'deepseek' ? 'DeepSeek account 1' : 'Claude account 1';
+          if (provider === 'deepseek') {
+            sessionValue.placeholder =
+              'userToken value from chat.deepseek.com  (one per line to add several accounts)';
+            sessionHelp.innerHTML =
+              'DevTools → Application → Local Storage → https://chat.deepseek.com → <code>userToken</code> → copy the <code>value</code>. Paste one token per line to add multiple accounts.';
+            advanced.querySelector('input[name="orgId"]').closest('label').style.display = 'none';
+          } else {
+            sessionValue.placeholder =
+              'sk-ant-sid01-…  (one per line to add several accounts)';
+            sessionHelp.innerHTML =
+              'DevTools → Application → Cookies → claude.ai → <code>sessionKey</code>. Paste one key per line to add multiple accounts at once. Values are stored only in <code>data/db.json</code> on this machine.';
+            advanced.querySelector('input[name="orgId"]').closest('label').style.display = '';
+          }
+        }
+
+        providerSelect.addEventListener('change', syncProvider);
+        syncProvider();
+
         if (openBrowserWindowBtn) {
           openBrowserWindowBtn.addEventListener('click', () => {
             const name = $('#addAccountForm [name="name"]', root)?.value || '';
             close();
-            openSignin(name);
+            openSignin(name, provider);
           });
         }
         form.addEventListener('submit', async (event) => {
@@ -1583,9 +1674,13 @@ function openAddAccount() {
           const nameBase = String(formData.get('name') || '').trim();
           const orgId = formData.get('orgId') || undefined;
           const skipVerify = formData.get('skipVerify') === 'on';
+          const label = providerName(provider);
 
           if (keys.length === 0) {
-            errorBox.textContent = 'Paste at least one sessionKey cookie.';
+            errorBox.textContent =
+              provider === 'deepseek'
+                ? 'Paste at least one DeepSeek userToken.'
+                : 'Paste at least one sessionKey cookie.';
             errorBox.classList.remove('hidden');
             return;
           }
@@ -1603,16 +1698,17 @@ function openAddAccount() {
                 : 'Verifying session…';
             const name =
               keys.length > 1
-                ? `${nameBase || 'Claude account'} ${index + 1}`
+                ? `${nameBase || `${label} account`} ${index + 1}`
                 : nameBase;
 
             try {
               const result = await api('/api/accounts', {
                 method: 'POST',
                 body: {
+                  provider,
                   name,
                   sessionKey: keys[index],
-                  orgId: keys.length === 1 ? orgId : undefined,
+                  orgId: provider === 'claude' && keys.length === 1 ? orgId : undefined,
                   skipVerify,
                 },
               });
@@ -1625,7 +1721,7 @@ function openAddAccount() {
           if (added.length === 0) {
             errorBox.textContent = failed
               .slice(0, 3)
-              .map((failure) => `Key ${failure.index}: ${failure.message}`)
+              .map((failure) => `Token ${failure.index}: ${failure.message}`)
               .join('\n');
             errorBox.classList.remove('hidden');
             submit.disabled = false;
@@ -1642,7 +1738,7 @@ function openAddAccount() {
             failed.length || warned ? 'warn' : 'success',
           );
           if (failed.length) {
-            toast(`Key ${failed[0].index}: ${failed[0].message}`, 'warn');
+            toast(`Token ${failed[0].index}: ${failed[0].message}`, 'warn');
           } else if (warned) {
             toast('One or more sessions were saved without verification', 'warn');
           }
@@ -1658,7 +1754,7 @@ function openBrowserLoginOptions(prefillName = '') {
   const featuredTitle = remote ? 'Live sign-in window' : 'Automatic browser window';
   const featuredBody = remote
     ? 'Opens the router\u2019s sign-in window in a small centered popup. Sign in and the session is captured and added to the pool automatically \u2014 no extension, no extra clicks.'
-    : 'Opens a Claude sign-in window on this machine. Sign in and the session is captured and added to the pool automatically \u2014 no extension, no extra clicks.';
+    : 'Opens a Claude or DeepSeek sign-in window on this machine. Sign in and the session is captured and added to the pool automatically \u2014 no extension, no extra clicks.';
   const featuredNote = remote
     ? 'The router runs headless, so a native window can\u2019t be shown \u2014 this opens a small live sign-in window instead. A fresh temporary Chrome profile is used, so you can add several accounts in a row.'
     : 'Best when the router runs on your PC. A fresh temporary Chrome profile is used, so you can add several accounts in a row.';
@@ -1667,10 +1763,17 @@ function openBrowserLoginOptions(prefillName = '') {
     <div class="modal-head">
       <div>
         <h2>Connection options</h2>
-        <p>Connect a browser session to this router.</p>
+        <p>Connect a Claude or DeepSeek browser session to this router.</p>
       </div>
       <button class="icon-btn" data-close aria-label="Close">${ICON.close}</button>
     </div>
+    <label class="field">
+      <span>Provider</span>
+      <select id="loginProvider">
+        <option value="claude">Claude · claude.ai</option>
+        <option value="deepseek">DeepSeek · chat.deepseek.com</option>
+      </select>
+    </label>
     <div class="login-options">
       <div class="login-option featured">
         <h3>${featuredTitle}</h3>
@@ -1686,7 +1789,8 @@ function openBrowserLoginOptions(prefillName = '') {
         <p>Uses the account already signed in to your regular browser. Good fallback for remote servers, or when the automatic window is blocked.</p>
         <div class="option-actions">
           <a class="btn ghost" href="/zelon-capture-extension.zip" download>Download extension</a>
-          ${claudeLoginLink()}
+          ${providerLoginLink('claude')}
+          ${providerLoginLink('deepseek')}
         </div>
         <small>Unzip → <code>chrome://extensions</code> → Developer mode → Load unpacked. After signing in: extension icon → <strong>Send current session</strong>.</small>
       </div>
@@ -1706,22 +1810,26 @@ function openBrowserLoginOptions(prefillName = '') {
     {
       wide: true,
       onMount({ root, close }) {
+        const providerSelect = $('#loginProvider', root);
         $('#openRemoteLogin', root).addEventListener('click', () => {
+          const provider = providerSelect.value === 'deepseek' ? 'deepseek' : 'claude';
           close();
-          openRemoteLoginTab(prefillName);
+          openRemoteLoginTab(prefillName, provider);
         });
         $('#openBrowserWindow', root).addEventListener('click', () => {
+          const provider = providerSelect.value === 'deepseek' ? 'deepseek' : 'claude';
           close();
-          openSignin(prefillName);
+          openSignin(prefillName, provider);
         });
       },
     },
   );
 }
 
-function openRemoteLoginTab(prefillName = '') {
+function openRemoteLoginTab(prefillName = '', provider = 'claude') {
   const params = new URLSearchParams();
   if (String(prefillName).trim()) params.set('name', String(prefillName).trim());
+  params.set('provider', provider === 'deepseek' ? 'deepseek' : 'claude');
   params.set('compact', '1');
   const url = `/remote-login.html?${params.toString()}`;
   // Open as a compact, centered popup window (the VPS equivalent of the local
@@ -1750,20 +1858,21 @@ function isRemoteDashboard() {
   return true;
 }
 
-// "Sign in with browser": opens the native Claude window when the dashboard is
+// "Sign in with browser": opens the native sign-in window when the dashboard is
 // on the same machine as the router (local), or a compact live sign-in popup
 // window when the router is headless (VPS / Docker) where a native window is
 // invisible.
-function openSignin(prefillName = '') {
+function openSignin(prefillName = '', provider = 'claude') {
   if (isRemoteDashboard()) {
-    openRemoteLoginTab(prefillName);
+    openRemoteLoginTab(prefillName, provider);
     toast('Router is headless — opening the compact sign-in window.', 'info');
     return;
   }
-  startBrowserLoginFlow(prefillName);
+  startBrowserLoginFlow(prefillName, provider);
 }
 
-function startBrowserLoginFlow(prefillName = '') {
+function startBrowserLoginFlow(prefillName = '', provider = 'claude') {
+  const label = providerName(provider);
   let loginId = null;
   let poller = null;
   let finished = false;
@@ -1773,19 +1882,19 @@ function startBrowserLoginFlow(prefillName = '') {
     `
     <div class="modal-head">
       <div>
-        <h2>Browser login</h2>
+        <h2>${label} browser login</h2>
         <p>Temporary browser window · session captured automatically</p>
       </div>
       <button class="icon-btn" data-close aria-label="Close">${ICON.close}</button>
     </div>
     <div class="login-panel" id="loginPanel" data-state="waiting">
       <div class="login-icon" id="loginIcon"><span class="login-spinner"></span></div>
-      <h3 id="loginTitle">Opening a Claude login window…</h3>
+      <h3 id="loginTitle">Opening a ${label} login window…</h3>
       <p id="loginText">Starting a temporary browser session. This takes a few seconds.</p>
-      <div class="login-note" id="loginNote">Keep the Claude window open until this panel says connected.</div>
+      <div class="login-note" id="loginNote">Keep the ${label} window open until this panel says connected.</div>
     </div>
     <div class="login-steps">
-      <span>1 · Sign in to Claude</span>
+      <span>1 · Sign in to ${label}</span>
       <span>2 · Session verified</span>
       <span>3 · Added to pool</span>
     </div>
@@ -1842,7 +1951,7 @@ function startBrowserLoginFlow(prefillName = '') {
               setState(
                 'waiting',
                 'Session found — verifying…',
-                'Checking the Claude session and organization…',
+                `Checking the ${label} session…`,
                 'This usually takes a few seconds.',
               );
             } else if (login.status === 'ready') {
@@ -1851,11 +1960,11 @@ function startBrowserLoginFlow(prefillName = '') {
                 clearInterval(poller);
                 poller = null;
               }
-              const label = login.account?.name || 'Claude account';
+              const accountLabel = login.account?.name || `${label} account`;
               setState(
                 'ready',
                 'Account connected',
-                `${label} is now part of your pool.`,
+                `${accountLabel} is now part of your pool.`,
                 'Closing this window in a moment…',
               );
               cancelButton.textContent = 'Done';
@@ -1874,7 +1983,7 @@ function startBrowserLoginFlow(prefillName = '') {
                 'error',
                 'Login failed',
                 login.error || 'The session could not be verified.',
-                'The temporary browser window was closed. Try again or paste a sessionKey manually.',
+                'The temporary browser window was closed. Try again or paste a session token manually.',
               );
               cancelButton.textContent = 'Close';
             } else if (login.status === 'cancelled') {
@@ -1893,7 +2002,7 @@ function startBrowserLoginFlow(prefillName = '') {
           try {
             const result = await api('/api/login/browser', {
               method: 'POST',
-              body: { name: prefillName },
+              body: { name: prefillName, provider },
             });
             loginId = result.login.id;
 
@@ -1907,7 +2016,7 @@ function startBrowserLoginFlow(prefillName = '') {
             setState(
               'waiting',
               `Waiting for ${result.login.browser || 'Chrome'} sign-in…`,
-              'Sign in to claude.ai in the window that just opened. Keep it open — this panel detects the session automatically.',
+              `Sign in to ${provider === 'deepseek' ? 'chat.deepseek.com' : 'claude.ai'} in the window that just opened. Keep it open — this panel detects the session automatically.`,
               'A fresh temporary Chrome profile is used, so you can add several accounts one after another.',
             );
             poll();
@@ -1917,7 +2026,7 @@ function startBrowserLoginFlow(prefillName = '') {
               'error',
               'Could not open the login window',
               error.message,
-              'Install Chrome/Edge, set BROWSER_PATH, or paste a sessionKey manually.',
+              'Install Chrome/Edge, set BROWSER_PATH, or paste a session token manually.',
             );
             cancelButton.textContent = 'Close';
           }
@@ -1929,10 +2038,14 @@ function startBrowserLoginFlow(prefillName = '') {
 
 function openTestResult(result) {
   const account = result.account || {};
+  const provider = providerOf(account);
   const refreshed = result.usageRefreshed === true;
-  const subtitle = refreshed
-    ? 'Cookies refreshed · organization verified · models synced · usage pinged'
-    : 'Cookies refreshed · organization verified · models synced';
+  const subtitle =
+    provider === 'deepseek'
+      ? 'DeepSeek token verified · models synced'
+      : refreshed
+        ? 'Cookies refreshed · organization verified · models synced · usage pinged'
+        : 'Cookies refreshed · organization verified · models synced';
   const orgs = Array.isArray(result.organizations) && result.organizations.length
     ? result.organizations.map((o) => `${esc(o.name)} · ${esc(o.capabilities?.join(', ') || '')}`).join(' · ')
     : '';
@@ -1940,20 +2053,24 @@ function openTestResult(result) {
     `
     <div class="modal-head">
       <div>
-        <h2>Session test · ${esc(account.name || 'Claude account')}</h2>
+        <h2>Session test · ${esc(account.name || `${providerName(provider)} account`)}</h2>
         <p>${esc(subtitle)}</p>
       </div>
       <button class="icon-btn" data-close aria-label="Close">${ICON.close}</button>
     </div>
     ${result.warning ? `<div class="callout warn" style="margin:0 0 14px">${esc(result.warning)}</div>` : ''}
     ${orgs ? `<div class="small-empty" style="margin:0 0 14px">Organization · ${orgs}</div>` : ''}
-    <div class="usage-account">
+    ${
+      provider === 'deepseek'
+        ? '<div class="small-empty" style="margin:0 0 14px">DeepSeek free web accounts do not expose usage windows.</div>'
+        : `<div class="usage-account">
       <div class="usage-top">
         <strong>Usage meters</strong>
         <span class="pill subtle">${esc(account.usage?.representativeClaim?.replace('_', ' ') || (account.usage ? account.usage.type || 'within limit' : 'no usage data'))}</span>
       </div>
       ${usageMetersHTML(account, { detail: true })}
-    </div>
+    </div>`
+    }
     <div class="modal-actions">
       <button class="btn ghost" type="button" data-close>Close</button>
     </div>
@@ -2206,7 +2323,7 @@ function renderChatMessages() {
       <div class="pg-empty">
         <div class="pg-empty-mark">${ICON.chat}</div>
         <h3>Chat with your pool</h3>
-        <p>Each message is routed to the next healthy Claude account. Watch the badge under the reply to see who answered.</p>
+        <p>Each message is routed to the next healthy account. Watch the badge under the reply to see who answered.</p>
         <div class="suggestions">
           <button class="chip" data-suggestion="Explain round-robin routing in one sentence.">Explain round-robin</button>
           <button class="chip" data-suggestion="Write a tiny JavaScript debounce function with a comment.">Write a debounce helper</button>
@@ -2446,7 +2563,7 @@ function renderPlayground() {
       data.accounts.length === 0
         ? `<div class="card banner warn">
              <span class="live-dot" style="margin-top:1px;background:var(--amber);box-shadow:0 0 0 3px rgba(255,176,31,.12)"></span>
-             <span>No Claude accounts connected yet. Add one to route playground messages.</span>
+              <span>No accounts connected yet. Add one to route playground messages.</span>
              <button class="btn tiny ghost" data-goto="accounts">Connect account</button>
            </div>`
         : ''
@@ -2626,7 +2743,7 @@ function renderSettings() {
         </div>
         <label class="checkline">
           <input type="checkbox" name="reuseConversations" ${settings.reuseConversations !== false ? 'checked' : ''}>
-          Reuse Claude conversations per session (prompt cache + conversation memory)
+          Reuse Claude conversations per session (Claude accounts only)
         </label>
         <label class="checkline">
           <input type="checkbox" name="deleteConversations" ${settings.deleteConversations ? 'checked' : ''}>
@@ -2657,7 +2774,7 @@ function renderSettings() {
 
         <div class="card">
           <div class="card-head">
-            <div><h3>Model catalog</h3><p>Live models reported by Claude.</p></div>
+            <div><h3>Model catalog</h3><p>Live models reported by the connected accounts.</p></div>
             <button class="btn tiny ghost" type="button" data-action="sync-models">Sync now</button>
           </div>
           <dl class="kv">
@@ -2889,7 +3006,7 @@ async function handleAction(action, button) {
       openAddAccount();
       return;
     case 'browser-login':
-      openSignin(String(button?.dataset?.name || ''));
+      openBrowserLoginOptions(String(button?.dataset?.name || ''));
       return;
     case 'import-accounts':
       openImportAccounts();

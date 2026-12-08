@@ -1,11 +1,14 @@
 # Zelon Router
 
-A local web dashboard that pools multiple free **claude.ai** accounts behind **one OpenAI-compatible API**.
+A local web dashboard that pools multiple free **claude.ai** and **chat.deepseek.com** accounts behind **one OpenAI-compatible API**.
 
-- Add any number of Claude web sessions (`sessionKey` cookies)
+**Documentation:** https://junaid5412.github.io/zelon-router/
+
+- Add any number of Claude web sessions (`sessionKey` cookies) or DeepSeek web sessions (`userToken` values)
 - One endpoint: `http://localhost:9099/v1`
-- Round-robin / random / least-used routing with automatic failover
-- Live model catalog pulled from each Claude account (models + effort levels)
+- Round-robin / random / least-used routing with automatic failover across providers
+- Live Claude model catalog plus DeepSeek chat, reasoner, expert, and vision models
+- Image, PDF, and text-file attachments routed to the selected provider
 - Functional effort control (`low`, `medium`, `high`, `xhigh`/Extra, `max`) plus Auto
 - Live 5-hour and weekly usage meters per Claude account
 - Cloudflare-safe requests using cookies captured from a real Chrome window
@@ -22,8 +25,8 @@ A local web dashboard that pools multiple free **claude.ai** accounts behind **o
 ## Requirements
 
 - Node.js **22 or newer** (uses built-in `fetch` and WebSocket, no npm packages)
-- A free account at [claude.ai](https://claude.ai)
-- Chrome, Edge, or Brave for the one-click browser login (manual `sessionKey` paste works in any browser)
+- A free account at [claude.ai](https://claude.ai) and/or [chat.deepseek.com](https://chat.deepseek.com)
+- Chrome, Edge, or Brave for the one-click browser login (manual token paste works in any browser)
 
 ## Quick start
 
@@ -33,7 +36,7 @@ A local web dashboard that pools multiple free **claude.ai** accounts behind **o
    npm start
    ```
 2. Open **http://localhost:9099**
-3. Open **Accounts → Log in to Claude**. Once signed in, use **Send current session** in the extension, or open **Add account** to enter a session key you already have.
+3. Open **Accounts → Sign in with browser** and pick Claude or DeepSeek. Once signed in, use **Send current session** in the extension, or open **Add account** to paste a token you already have.
 4. Go to **API Keys → Create key**
 5. Point any OpenAI client at `http://localhost:9099/v1`
 
@@ -43,11 +46,11 @@ The server binds to `127.0.0.1` only by default. Data is stored in `data/db.json
 
 ## Fast browser login (recommended)
 
-Sign in on Claude in the Chrome profile belonging to the account you want to share. The extension only operates on the active Claude tab in a regular window.
+Sign in on Claude or DeepSeek in the Chrome profile belonging to the account you want to share. The extension operates on the active Claude or DeepSeek tab in a regular window.
 
 1. Download the extension under **Accounts → Add account → Other connection options**, unzip it, open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select the unzipped folder.
 2. Open the extension → **Extension settings**, enter your router URL (no `/v1`) and `ADMIN_TOKEN`, then **Save & test**.
-3. Click **Accounts → Log in to Claude** to open the official sign-in page in a new tab on your device.
+3. Click **Accounts → Sign in with browser** to open the official sign-in page in a new tab on your device.
 4. Click the extension icon → **Send current session**. The router verifies the session key, stores it, and syncs models.
 
 The extension uses Chrome’s cookie API to read the HttpOnly `sessionKey`. The transfer includes the session key and optional label. Use a separate regular Chrome profile for each account. Incognito sharing is blocked.
@@ -100,6 +103,35 @@ To connect several accounts at once, paste **one sessionKey per line** in the Ad
 
 If verification fails but you know the org UUID, expand **Advanced options**, paste the organization ID, or tick “Save even if the session check fails”.
 
+## DeepSeek accounts
+
+DeepSeek uses the same free web account you sign in to at **chat.deepseek.com**. The router supports it as a second provider, not the paid `api.deepseek.com` API.
+
+- **Login**: choose **DeepSeek** in **Add account** or **Sign in with browser**. The temporary Chrome window opens `chat.deepseek.com/sign_in`; after sign-in the router reads the `userToken` from Local Storage, verifies it against `/api/v0/users/current`, and stores it encrypted in `data/db.json`. You can also paste the token manually: DevTools → Application → Local Storage → `https://chat.deepseek.com` → `userToken` → copy the `value`.
+- **Multiple accounts**: repeat the flow with a fresh temporary profile (browser login) or a separate Chrome profile (extension). Each account is routed independently.
+- **Request flow**: for every completion the router creates a DeepSeek chat session, requests a `DeepSeekHashV1` proof-of-work challenge, solves it locally with SHA3-256, then calls `/api/v0/chat/completion` with the `x-ds-pow-response` header. The SSE patch stream is parsed into normal OpenAI chunks; thinking fragments are hidden and only the final answer is returned. Sessions are deleted after each reply when **Delete conversations** is on.
+- **Models**: `deepseek-chat` (V3, no deep thinking), `deepseek-reasoner` (deep thinking), `deepseek-expert`, and `deepseek-vision`. Images automatically select the vision model. `effort: high/xhigh/max` with `model: auto` selects the reasoner; an explicit model wins.
+- **Usage**: DeepSeek free web accounts do not expose the 5-hour/7-day windows that Claude does, so the dashboard shows request and estimated token counters instead.
+- **Cloudflare**: the JSON API works from Node, but the sign-in page is behind AWS WAF. The browser login/extension handles it; if the API ever returns a challenge, **Test** launches the capture profile and refreshes `chat.deepseek.com` cookies.
+
+DeepSeek's web protocol is unofficial and can change. Use accounts you own and expect occasional breakage.
+
+## Images and files
+
+The router accepts the same multimodal content parts that OpenAI and Anthropic clients send, and adapts them to the selected provider automatically.
+
+- Supported image parts: `image_url` (data URL or `http(s)` URL), `input_image`, and Anthropic `image.source` (`base64` or `url`).
+- Supported file parts: `input_file` / `file` with `file_data` (base64 or a data URL), `file_url`, plus `filename` and `mime_type`. A plain-text `file_data` value is also decoded as text.
+- Limits per request: 10 attachments, 20MB each, 50MB total raw bytes. The HTTP body limit is 128MB for `/v1/chat/completions` and the playground.
+- Duplicate attachments are uploaded once per request, and uploaded file IDs are cached per account for one hour.
+
+Provider flow:
+
+- **Claude**: uploads each attachment to `/api/{org}/upload` as multipart, receives a `file_uuid`, and sends the UUIDs in the completion `files` array. Claude models are taken from the live catalog, so new Claude models work without code changes.
+- **DeepSeek**: requests a PoW challenge for `/api/v0/file/upload_file`, uploads the multipart file with `x-ds-pow-response`, waits for `/api/v0/file/fetch_files` to report `SUCCESS`, then sends the IDs in `ref_file_ids`. If any attachment is an image, the request automatically uses `model_type: vision` and the vision model. DeepSeek model definitions live in one table in `lib/deepseek.js`; add a new model by adding one definition with its `modelType` and aliases.
+
+Attachment requests disable Claude conversation reuse so the full prompt and every referenced image or file are sent together.
+
 ## Use it
 
 ### curl
@@ -150,7 +182,7 @@ reply = client.chat.completions.create(
 print(reply.choices[0].message.content)
 ```
 
-Streaming (`"stream": true`) and `stream_options.include_usage` are supported. Tool/function calling and images are not translated — prompts are routed as text.
+Streaming (`"stream": true`) and `stream_options.include_usage` are supported. Images, PDFs, and text files are uploaded to the selected provider and attached to the completion. Tool/function calling is not translated.
 
 ## Endpoints
 
@@ -241,9 +273,9 @@ Use **Test** to re-verify a session and clear its cooldown. Temporary conversati
 
 ## Security & limitations
 
-- `data/db.json` stores session cookies **in plaintext**. Keep the folder private; add `data/` to backups carefully.
+- `data/db.json` stores session cookies and DeepSeek tokens **in encrypted form** (plaintext only in memory). Keep the folder private; add `data/` to backups carefully.
 - Loopback development without an admin token allows keyless requests. With an admin token, chat completions require a client key even when the key list is empty.
-- These are web sessions, not the paid Anthropic API. Anthropic may rate-limit, expire, or flag accounts.
+- These are web sessions, not the paid Anthropic or DeepSeek APIs. Either provider may rate-limit, expire, or flag accounts.
 - Node’s TLS fingerprint can trigger Cloudflare (`HTTP 403`). If every account fails right after adding, try another network or run locally on a residential connection.
 - No tool/function calling, no image input, no exact system-prompt semantics — text is embedded into the prompt.
 
@@ -326,6 +358,8 @@ claude-router/
 ├─ server.js              HTTP server, static files, OpenAI routes
 ├─ lib/
 │  ├─ claude.js           Claude web session client + SSE parser
+│  ├─ deepseek.js         DeepSeek web client, PoW solver, and SSE parser
+│  ├─ attachments.js      OpenAI/Anthropic image + file parsing and downloads
 │  ├─ router.js           account selection, cooldowns, stats
 │  ├─ chat.js             OpenAI messages → Claude prompt; failover
 │  ├─ api.js              dashboard + OpenAI handlers

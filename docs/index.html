@@ -1,0 +1,657 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Zelon Router Docs — One OpenAI-compatible API for Claude and DeepSeek</title>
+  <meta name="description" content="Self-hosted documentation for Zelon Router: pool free Claude and DeepSeek web accounts behind one OpenAI-compatible API with streaming, images, files, model routing, and account failover.">
+  <meta name="theme-color" content="#070a0f">
+  <link rel="canonical" href="https://junaid5412.github.io/zelon-router/">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%238be9ce'/%3E%3Cpath d='M18 19h28l-17 20h17v7H18l17-20H18z' fill='%23070a0f'/%3E%3C/svg%3E">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Zelon Router Docs">
+  <meta property="og:description" content="Pool free Claude and DeepSeek web accounts behind one OpenAI-compatible API.">
+  <meta property="og:url" content="https://junaid5412.github.io/zelon-router/">
+  <meta property="og:site_name" content="Zelon Router">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="Zelon Router Docs">
+  <meta name="twitter:description" content="One OpenAI-compatible API for your Claude and DeepSeek web accounts.">
+  <link rel="stylesheet" href="assets/docs.css">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "Zelon Router",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "Windows, Linux, macOS, Docker",
+      "description": "Self-hosted router that pools free Claude and DeepSeek web accounts behind one OpenAI-compatible API.",
+      "url": "https://junaid5412.github.io/zelon-router/",
+      "codeRepository": "https://github.com/Junaid5412/zelon-router",
+      "license": "https://github.com/Junaid5412/zelon-router",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+    }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="#overview" aria-label="Zelon Router documentation home">
+        <span class="brand-mark" aria-hidden="true">Z</span>
+        <span class="brand-text">
+          <span class="brand-name">Zelon Router</span>
+          <span class="brand-sub">Documentation</span>
+        </span>
+      </a>
+
+      <nav class="top-nav" aria-label="Primary">
+        <a href="#quick-start">Quick start</a>
+        <a href="#api">API</a>
+        <a href="#models">Models</a>
+        <a href="#configuration">Config</a>
+        <a href="#troubleshooting">Troubleshooting</a>
+      </nav>
+
+      <div class="header-actions">
+        <button class="icon-btn" id="themeToggle" type="button" aria-label="Switch theme" title="Switch theme">
+          <svg class="icon icon-sun" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4V2m0 20v-2m8-8h2M2 12h2m13.657-5.657 1.414-1.414M4.929 19.071l1.414-1.414m0-11.314L4.929 4.929m14.142 14.142-1.414-1.414M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"/></svg>
+          <svg class="icon icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>
+        </button>
+        <a class="btn btn-ghost btn-github" href="https://github.com/Junaid5412/zelon-router" target="_blank" rel="noopener noreferrer">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/></svg>
+          <span>GitHub</span>
+        </a>
+        <button class="icon-btn menu-btn" id="menuToggle" type="button" aria-label="Open documentation navigation" aria-controls="sidebar" aria-expanded="false">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="mobile-overlay" id="mobileOverlay" hidden></div>
+
+  <div class="layout">
+    <aside class="sidebar" id="sidebar" aria-label="Documentation navigation">
+      <div class="sidebar-inner">
+        <label class="search-wrap" for="docSearch">
+          <svg class="icon search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="docSearch" type="search" placeholder="Search docs" autocomplete="off" spellcheck="false">
+          <kbd>/</kbd>
+        </label>
+        <p class="search-empty" id="searchEmpty" hidden>No matching sections.</p>
+
+        <nav class="doc-nav" id="docNav">
+          <div class="nav-group">
+            <p class="nav-title">Getting started</p>
+            <a href="#overview" class="nav-link">Overview</a>
+            <a href="#features" class="nav-link">Features</a>
+            <a href="#requirements" class="nav-link">Requirements</a>
+            <a href="#quick-start" class="nav-link">Quick start</a>
+            <a href="#installation" class="nav-link">Installation</a>
+          </div>
+          <div class="nav-group">
+            <p class="nav-title">Accounts</p>
+            <a href="#accounts" class="nav-link">Add accounts</a>
+            <a href="#claude" class="nav-link">Claude sessions</a>
+            <a href="#deepseek" class="nav-link">DeepSeek sessions</a>
+            <a href="#browser-login" class="nav-link">Browser login</a>
+            <a href="#routing" class="nav-link">Routing and failover</a>
+          </div>
+          <div class="nav-group">
+            <p class="nav-title">API</p>
+            <a href="#api" class="nav-link">API reference</a>
+            <a href="#authentication" class="nav-link">Authentication</a>
+            <a href="#chat-completions" class="nav-link">Chat completions</a>
+            <a href="#streaming" class="nav-link">Streaming</a>
+            <a href="#models" class="nav-link">Models</a>
+            <a href="#attachments" class="nav-link">Images and files</a>
+            <a href="#sessions" class="nav-link">Sessions and effort</a>
+            <a href="#endpoints" class="nav-link">Endpoints</a>
+          </div>
+          <div class="nav-group">
+            <p class="nav-title">Operations</p>
+            <a href="#configuration" class="nav-link">Configuration</a>
+            <a href="#security" class="nav-link">Security</a>
+            <a href="#troubleshooting" class="nav-link">Troubleshooting</a>
+            <a href="#faq" class="nav-link">FAQ</a>
+            <a href="#disclaimer" class="nav-link">Disclaimer</a>
+          </div>
+        </nav>
+
+        <div class="sidebar-card">
+          <span class="sidebar-card-label">Current release</span>
+          <strong>v1.12.0</strong>
+          <a href="https://github.com/Junaid5412/zelon-router/releases" target="_blank" rel="noopener noreferrer">Release notes</a>
+        </div>
+      </div>
+    </aside>
+
+    <main class="content" id="main">
+      <section class="hero" id="overview">
+        <div class="hero-glow" aria-hidden="true"></div>
+        <div class="eyebrow"><span class="dot"></span> Self-hosted · OpenAI-compatible · Unofficial</div>
+        <h1>One API for every<br><span>Claude and DeepSeek</span> account.</h1>
+        <p class="hero-lead">Zelon Router pools multiple free <strong>claude.ai</strong> and <strong>chat.deepseek.com</strong> web sessions behind a single endpoint. Add accounts, create a key, and point any OpenAI client at one URL.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#quick-start">Start in 5 minutes</a>
+          <a class="btn btn-ghost" href="#api">Read the API</a>
+        </div>
+        <div class="hero-meta">
+          <span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg> OpenAI chat completions</span>
+          <span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg> SSE streaming</span>
+          <span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg> Images, PDFs, files</span>
+          <span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg> Multi-account failover</span>
+        </div>
+        <div class="callout callout-info">
+          <div class="callout-title">Unofficial web-session router</div>
+          <p>This project talks to the private web APIs of claude.ai and chat.deepseek.com, not the paid Anthropic or DeepSeek APIs. Use accounts you own. Either provider can change its website, rate-limit sessions, or break automation at any time.</p>
+        </div>
+      </section>
+
+      <section id="features" class="doc-section">
+        <div class="section-head">
+          <p class="section-kicker">Overview</p>
+          <h2>Why Zelon Router</h2>
+          <p class="section-lead">A small, dependency-free Node.js service that turns browser sessions into a stable upstream for your tools.</p>
+        </div>
+        <div class="feature-grid">
+          <article class="feature-card">
+            <div class="feature-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg></div>
+            <h3>One OpenAI-compatible endpoint</h3>
+            <p>Use the OpenAI SDK, curl, Cursor, Continue, or any compatible client. Streaming, usage chunks, and standard error shapes are supported.</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg></div>
+            <h3>Two providers, one pool</h3>
+            <p>Mix Claude and DeepSeek accounts. Requests route by model, health, cooldown, and strategy with automatic failover.</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M5 8l7-5 7 5M5 16l7 5 7-5"/></svg></div>
+            <h3>Multimodal by default</h3>
+            <p>Images, PDFs, and text files are uploaded to the selected provider automatically. DeepSeek image requests switch to the vision model.</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 8-8h4l-3-3m3 3-3 3"/><path d="M20 12a8 8 0 0 1-8 8H8l3 3m-3-3 3-3"/></svg></div>
+            <h3>Failover and cooldowns</h3>
+            <p>Rate-limited or expired accounts cool down independently. Healthy accounts take over and the router rebuilds conversation context.</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 7v5c0 5 3.5 8 8 9 4.5-1 8-4 8-9V7l-8-4Z"/><path d="m9 12 2 2 4-4"/></svg></div>
+            <h3>Encrypted secrets</h3>
+            <p>Session keys and cookies are encrypted at rest with AES-256-GCM. The dashboard supports login, API keys, and IP allow-listing.</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5m4 14V9m4 10V7m4 12v-6m4 6V4"/></svg></div>
+            <h3>Visibility</h3>
+            <p>Live request logs, per-account stats, Claude usage windows, estimated tokens, traffic charts, and exportable account backups.</p>
+          </article>
+        </div>
+      </section>
+
+      <section id="requirements" class="doc-section">
+        <div class="section-head">
+          <p class="section-kicker">Before you begin</p>
+          <h2>Requirements</h2>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Component</th><th>Requirement</th><th>Notes</th></tr></thead>
+            <tbody>
+              <tr><td>Runtime</td><td>Node.js 22 or newer</td><td>Uses built-in <code>fetch</code>, <code>FormData</code>, <code>Blob</code>, and WebSocket support. No npm packages are required.</td></tr>
+              <tr><td>Account</td><td>Free claude.ai and/or chat.deepseek.com account</td><td>The router uses normal browser sessions, not paid API keys.</td></tr>
+              <tr><td>Browser</td><td>Chrome, Edge, or Brave</td><td>Needed for one-click login and Cloudflare cookie capture. Manual token paste works without it.</td></tr>
+              <tr><td>Disk</td><td>Writable <code>data/</code> directory</td><td>Stores <code>db.json</code>, the machine encryption key, browser profiles, and the audit log.</td></tr>
+              <tr><td>Network</td><td>Outbound HTTPS</td><td>The host must reach claude.ai, chat.deepseek.com, and their CDNs.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="quick-start" class="doc-section">
+        <div class="section-head">
+          <p class="section-kicker">Five minutes</p>
+          <h2>Quick start</h2>
+          <p class="section-lead">Run locally, add one account, create a key, and send your first request.</p>
+        </div>
+
+        <ol class="steps">
+          <li>
+            <div class="step-body">
+              <h3>Start the router</h3>
+              <p>On Windows, double-click <code>Start Zelon Router.bat</code>. Anywhere else, run <code>npm start</code>. The default address is <code>http://localhost:9099</code>.</p>
+            </div>
+          </li>
+          <li>
+            <div class="step-body">
+              <h3>Add an account</h3>
+              <p>Open the dashboard, choose <strong>Add account</strong>, select Claude or DeepSeek, and either sign in through the temporary browser window or paste a session token. The router verifies the session and syncs models.</p>
+            </div>
+          </li>
+          <li>
+            <div class="step-body">
+              <h3>Create an API key</h3>
+              <p>Go to <strong>API Keys → Create key</strong>. Copy the key once and store it like a password. Set <code>ADMIN_TOKEN</code> before exposing the router to a network.</p>
+            </div>
+          </li>
+          <li>
+            <div class="step-body">
+              <h3>Send a request</h3>
+              <p>Use the base URL <code>http://localhost:9099/v1</code> with any OpenAI-compatible client. The example below is complete.</p>
+            </div>
+          </li>
+        </ol>
+
+        <div class="code">
+          <div class="code-bar"><span>curl</span><button class="copy-btn" type="button" data-copy>Copy</button></div>
+          <pre><code>curl http://localhost:9099/v1/chat/completions \
+  -H "Authorization: Bearer YOUR_ROUTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "auto",
+    "messages": [
+      { "role": "user", "content": "Explain the CAP theorem in two sentences." }
+    ]
+  }'</code></pre>
+        </div>
+
+        <div class="callout callout-note">
+          <div class="callout-title">Local loopback shortcut</div>
+          <p>When the router listens on loopback and no API keys exist, chat requests can be sent without an <code>Authorization</code> header. Create a key before sharing the router with other devices.</p>
+        </div>
+      </section>
+
+      <section id="installation" class="doc-section">
+        <div class="section-head">
+          <p class="section-kicker">Deploy</p>
+          <h2>Installation</h2>
+        </div>
+
+        <h3 id="local-install">Local install</h3>
+        <div class="code">
+          <div class="code-bar"><span>shell</span><button class="copy-btn" type="button" data-copy>Copy</button></div>
+          <pre><code>git clone https://github.com/Junaid5412/zelon-router.git
+cd zelon-router
+npm start</code></pre>
+        </div>
+        <p>There is no install step and no runtime dependency tree. The server binds to <code>127.0.0.1</code> by default. Use <code>HOST=0.0.0.0</code> only when you intentionally want LAN access.</p>
+
+        <h3 id="docker-install">Docker</h3>
+        <p>The published image includes Chromium and Xvfb so browser login and Cloudflare cookie refresh work on headless servers.</p>
+        <div class="code">
+          <div class="code-bar"><span>shell</span><button class="copy-btn" type="button" data-copy>Copy</button></div>
+          <pre><code>cp .env.example .env
+# Set ADMIN_TOKEN in .env before starting
+docker compose up -d --build</code></pre>
+        </div>
+        <p>For Hostinger Docker Manager, use <code>docker-compose.image.yml</code> with <code>ghcr.io/junaid5412/zelon-router:latest</code>. Keep the <code>data/</code> volume attached when recreating the container.</p>
+
+        <h3 id="reverse-proxy">HTTPS and reverse proxy</h3>
+        <p>Run the router on loopback behind Caddy, Nginx, Traefik, or Cloudflare Tunnel. Disable response buffering for <code>/v1</code> so SSE chunks reach clients immediately. When a proxy sets the real client IP, set <code>TRUST_PROXY=1</code> and the correct <code>CLIENT_IP_HEADER</code>.</p>
+      </section>
+
+      <section id="accounts" class="doc-section">
+        <div class="section-head">
+          <p class="section-kicker">Accounts</p>
+          <h2>Add accounts</h2>
+          <p class="section-lead">Every account is a normal free web session. Add as many as you need; the router rotates across them.</p>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Method</th><th>Claude</th><th>DeepSeek</th><th>Best for</th></tr></thead>
+            <tbody>
+              <tr><td>Browser window</td><td><code>sessionKey</code> cookie</td><td><code>userToken</code> from localStorage</td><td>Desktop or a server with a display</td></tr>
+              <tr><td>Capture extension</td><td>Cookie API</td><td>Script injection into the active tab</td><td>Your own browser, including remote servers</td></tr>
+              <tr><td>Manual paste</td><td><code>sessionKey</code></td><td><code>userToken</code> value</td><td>Any browser, automation, migrations</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 id="claude">Claude sessions</h3>
+        <p>Sign in at <a href="https://claude.ai" target="_blank" rel="noopener noreferrer">claude.ai</a>, open DevTools, and copy the <code>sessionKey</code> cookie from <strong>Application → Cookies → https://claude.ai</strong>. Paste one key per line to add several accounts at once. The dashboard verifies the organization and loads the live model catalog.</p>
+        <div class="callout callout-warn">
+          <div class="callout-title">Cloudflare matters</div>
+          <p>Claude web requests use Cloudflare clearance captured from a real Chrome profile. If a saved account starts returning 403 or 429, open <strong>Accounts → Test</strong> to verify the session and refresh cookies.</p>
+        </div>
+
+        <h3 id="deepseek">DeepSeek sessions</h3>
+        <p>Sign in at <a href="https://chat.deepseek.com" target="_blank" rel="noopener noreferrer">chat.deepseek.com</a>. Open DevTools → <strong>Application → Local Storage → https://chat.deepseek.com</strong>, select <code>userToken</code>, and copy the <code>value</code> field. The router verifies it against the DeepSeek web API and stores it encrypted.</p>
+        <p>DeepSeek requests need a proof-of-work challenge. The router solves it locally with the DeepSeek hash algorithm, then streams the answer through the standard OpenAI format.</p>
+
+        <h3 id="browser-login">Browser login and the extension</h3>
+        <p><strong>Sign in with browser</strong> opens a temporary Chrome window. After you sign in, the router detects the session automatically. The <strong>Zelon Capture</strong> Chrome extension is the fallback for remote servers or when the automatic window is blocked:</p>
+        <ol class="compact-list">
+          <li>Download the extension from <strong>Accounts → Add account → Chrome extension</strong> and unzip it.</li>
+          <li>Open <code>chrome://extensions</code>, enable Developer mode, choose <strong>Load unpacked</strong>, and select the folder.</li>
+          <li>Open extension settings, enter the router URL (without <code>/v1</code>) and <code>ADMIN_TOKEN</code>.</li>
+          <li>Sign in on the account tab, open the extension, and choose <strong>Send current session</strong>.</li>
+        </ol>
+        <p>Use a separate regular Chrome profile for each account. The extension blocks incognito sharing because profiles share cookies.</p>
+      </section>
+
+      <section id="routing" class="doc-section">
+        <div class="section-head">
+          <p class="section-kicker">Accounts</p>
+          <h2>Routing and failover</h2>
+        </div>
+        <div class="split">
+          <div>
+            <h3>Strategies</h3>
+            <p>Choose round-robin, random, or least-used in Settings. Model requests only consider accounts that expose that model. Busy accounts are skipped, and cooldowns are tracked per account.</p>
+          </div>
+          <div>
+            <h3>Failover</h3>
+            <p>On a transient error the router retries with another healthy account. Claude conversation reuse is isolated per client key and session. If an account without the conversation takes over, the full message history is rebuilt.</p>
+          </div>
+        </div>
+        <div class="callout callout-note">
+          <div class="callout-title">Session identity</div>
+          <p>Send <code>X-Session-Id</code> (header) or <code>session_id</code> / <code>user</code> (JSON body) for stateless clients. Without one, the router derives a stable key from the system prompt and first user message.</p>
+        </div>
+      </section>
+
+      <section id="api" class="doc-section">
+        <div class="section-head">
+          <p class="section-kicker">Reference</p>
+          <h2>API reference</h2>
+          <p class="section-lead">The public API mirrors the OpenAI chat completions shape. Base URL: <code>http://localhost:9099/v1</code>.</p>
+        </div>
+
+        <h3 id="authentication">Authentication</h3>
+        <p>Create keys in <strong>API Keys</strong>. Send the key as a bearer token:</p>
+        <div class="code">
+          <div class="code-bar"><span>http</span><button class="copy-btn" type="button" data-copy>Copy</button></div>
+          <pre><code>Authorization: Bearer YOUR_ROUTER_KEY</code></pre>
+        </div>
+        <p>Admin endpoints accept <code>x-admin-token: ADMIN_TOKEN</code> or a dashboard session. When <code>ADMIN_TOKEN</code> is set, chat completions require a client key even if the key list is empty.</p>
+
+        <h3 id="chat-completions">Chat completions</h3>
+        <p><code>POST /v1/chat/completions</code> accepts <code>messages</code>, <code>model</code>, <code>stream</code>, <code>stream_options.include_usage</code>, <code>effort</code> / <code>reasoning_effort</code>, and standard multimodal content parts.</p>
+
+        <div class="code">
+          <div class="code-bar"><span>JavaScript · openai</span><button class="copy-btn" type="button" data-copy>Copy</button></div>
+          <pre><code>import OpenAI from "openai";
+
+const client = new OpenAI({
+  baseURL: "http://localhost:9099/v1",
+  apiKey: process.env.ZELON_ROUTER_KEY,
+});
+
+const stream = await client.chat.completions.create({
+  model: "auto",
+  stream: true,
+  messages: [
+    { role: "system", content: "You are a concise senior engineer." },
+    { role: "user", content: "Review this SQL query for N+1 problems." },
+  ],
+});
+
+for await (const chunk of stream) {
+  process.stdout.write(chunk.choices[0]?.delta?.content ?? "");
+}</code></pre>
+        </div>
+
+        <div class="code">
+          <div class="code-bar"><span>Python · openai</span><button class="copy-btn" type="button" data-copy>Copy</button></div>
+          <pre><code>from openai import OpenAI
+
+client = OpenAI(
+    base_url="http://localhost:9099/v1",
+    api_key="YOUR_ROUTER_KEY",
+)
+
+response = client.chat.completions.create(
+    model="auto",
+    messages=[{"role": "user", "content": "Write a bash one-liner to count files."}],
+)
+
+print(response.choices[0].message.content)</code></pre>
+        </div>
+
+        <h3 id="streaming">Streaming</h3>
+        <p>Set <code>"stream": true</code> to receive server-sent events in OpenAI chunk format. The stream ends with <code>data: [DONE]</code>. Add <code>stream_options: { "include_usage": true }</code> to receive a final usage chunk with estimated token counters.</p>
+
+        <h3 id="models">Models</h3>
+        <p>Claude model IDs come from the live catalog reported by each connected account. DeepSeek models are mapped by the router. Use <code>auto</code> unless you need a specific model.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Model</th><th>Provider</th><th>Use it for</th></tr></thead>
+            <tbody>
+              <tr><td><code>auto</code></td><td>Any</td><td>Default model for the selected healthy account.</td></tr>
+              <tr><td><code>claude-*</code></td><td>Claude</td><td>Live catalog IDs, including current Sonnet, Opus, and Haiku families.</td></tr>
+              <tr><td><code>deepseek-chat</code></td><td>DeepSeek</td><td>Fast V3 chat without deep thinking.</td></tr>
+              <tr><td><code>deepseek-reasoner</code></td><td>DeepSeek</td><td>Reasoning mode with visible deep thinking.</td></tr>
+              <tr><td><code>deepseek-expert</code></td><td>DeepSeek</td><td>Expert web model.</td></tr>
+              <tr><td><code>deepseek-vision</code></td><td>DeepSeek</td><td>Images, PDFs, and uploaded documents. Selected automatically when an image is present.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>List every currently available model with <code>GET /v1/models</code>.</p>
+
+        <h3 id="attachments">Images and files</h3>
+        <p>Send standard OpenAI or Anthropic content parts. The router downloads or decodes the attachment, uploads it to the selected provider, and attaches the returned file ID to the completion.</p>
+        <div class="code">
+          <div class="code-bar"><span>JSON · image and file</span><button class="copy-btn" type="button" data-copy>Copy</button></div>
+          <pre><code>{
+  "model": "auto",
+  "messages": [{
+    "role": "user",
+    "content": [
+      { "type": "text", "text": "Summarize the invoice and read the chart." },
+      {
+        "type": "image_url",
+        "image_url": { "url": "data:image/png;base64,iVBORw0KGgo..." }
+      },
+      {
+        "type": "input_file",
+        "filename": "invoice.pdf",
+        "file_data": "JVBERi0xLjQKJcfs..."
+      }
+    ]
+  }]
+}</code></pre>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Input</th><th>Accepted shape</th></tr></thead>
+            <tbody>
+              <tr><td>Image URL</td><td><code>image_url</code> with a data URL or <code>https://</code> URL, <code>input_image</code>, or Anthropic <code>image.source</code>.</td></tr>
+              <tr><td>File data</td><td><code>input_file</code> / <code>file</code> with base64 or data-URL <code>file_data</code>.</td></tr>
+              <tr><td>File URL</td><td><code>file_url</code> or <code>url</code> on a file part.</td></tr>
+              <tr><td>Metadata</td><td><code>filename</code> and <code>mime_type</code> are optional; the router sniffs common formats.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Limits: 10 attachments per request, 20MB each, 50MB total raw bytes. The HTTP body limit is 128MB. Duplicate files are uploaded once and cached per account for one hour. Attachment requests disable Claude conversation reuse so every referenced file is sent with the turn.</p>
+
+        <h3 id="sessions">Sessions and effort</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Field</th><th>Where</th><th>Purpose</th></tr></thead>
+            <tbody>
+              <tr><td><code>X-Session-Id</code></td><td>Header</td><td>Stable conversation reuse key.</td></tr>
+              <tr><td><code>session_id</code> / <code>user</code></td><td>JSON body</td><td>Alternative session identity.</td></tr>
+              <tr><td><code>effort</code> / <code>reasoning_effort</code></td><td>JSON body</td><td><code>low</code>, <code>medium</code>, <code>high</code>, <code>xhigh</code> / <code>extra</code>, <code>max</code>, or <code>auto</code>.</td></tr>
+              <tr><td><code>metadata.effort</code></td><td>JSON body</td><td>Fallback effort field used by some clients.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>DeepSeek maps <code>auto</code> + high effort to the reasoner. An explicit DeepSeek model wins. Claude effort follows the live model capabilities.</p>
+
+        <h3 id="endpoints">Endpoints</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Method</th><th>Path</th><th>Description</th></tr></thead>
+            <tbody>
+              <tr><td><span class="method post">POST</span></td><td><code>/v1/chat/completions</code></td><td>OpenAI-compatible chat, JSON or SSE.</td></tr>
+              <tr><td><span class="method get">GET</span></td><td><code>/v1/models</code></td><td>Models available across connected accounts.</td></tr>
+              <tr><td><span class="method post">POST</span></td><td><code>/api/playground</code></td><td>Dashboard playground stream.</td></tr>
+              <tr><td><span class="method get">GET</span></td><td><code>/api/accounts/export</code></td><td>Export all accounts or selected IDs.</td></tr>
+              <tr><td><span class="method post">POST</span></td><td><code>/api/accounts/import</code></td><td>Import a JSON backup in merge or replace mode.</td></tr>
+              <tr><td><span class="method post">POST</span></td><td><code>/api/accounts/import-browser</code></td><td>Receive a session from the capture extension.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="configuration" class="doc-section">
+        <div class="section-head">
+          <p class="section-kicker">Operations</p>
+          <h2>Configuration</h2>
+          <p class="section-lead">Environment variables are read at startup. Restart or recreate the container after changing them.</p>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Variable</th><th>Default</th><th>Description</th></tr></thead>
+            <tbody>
+              <tr><td><code>PORT</code></td><td><code>9099</code></td><td>HTTP port.</td></tr>
+              <tr><td><code>HOST</code></td><td><code>127.0.0.1</code></td><td>Bind address. Use <code>0.0.0.0</code> inside a container or behind a proxy.</td></tr>
+              <tr><td><code>ADMIN_TOKEN</code></td><td>empty</td><td>Dashboard password and admin API token. Required for network listeners and Compose.</td></tr>
+              <tr><td><code>DATA_ENCRYPTION_KEY</code></td><td>generated</td><td>32 bytes as 64 hex characters. Encrypts session secrets at rest. Without it, a machine key is stored in <code>data/.enc-key</code>.</td></tr>
+              <tr><td><code>ADMIN_IP_ALLOWLIST</code></td><td>empty</td><td>Comma-separated IPs or CIDRs allowed to reach admin routes. Empty allows all.</td></tr>
+              <tr><td><code>TRUST_PROXY</code></td><td>empty</td><td>Set <code>1</code> when a reverse proxy supplies the real client IP.</td></tr>
+              <tr><td><code>CLIENT_IP_HEADER</code></td><td><code>x-forwarded-for</code></td><td>Header used when <code>TRUST_PROXY=1</code>.</td></tr>
+              <tr><td><code>BROWSER_PATH</code></td><td>auto-detect</td><td>Chrome, Edge, or Brave executable for login and cookie refresh.</td></tr>
+              <tr><td><code>BROWSER_NO_SANDBOX</code></td><td>Docker: <code>1</code></td><td>Required for Chromium inside some containers.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <h3>Dashboard settings</h3>
+        <p>Routing strategy, cooldown minutes, default model and effort, conversation reuse, delete-after-reply, and request timeout are stored in <code>data/db.json</code> and edited in <strong>Settings</strong>.</p>
+        <div class="callout callout-warn">
+          <div class="callout-title">Keep the encryption key</div>
+          <p>If <code>data/.enc-key</code> is lost or <code>DATA_ENCRYPTION_KEY</code> changes, saved sessions cannot be decrypted. The dashboard marks those accounts as <strong>reauth</strong>. Restore the original key or remove and re-add the accounts.</p>
+        </div>
+      </section>
+
+      <section id="security" class="doc-section">
+        <div class="section-head">
+          <p class="section-kicker">Operations</p>
+          <h2>Security</h2>
+        </div>
+        <div class="security-grid">
+          <article class="security-item">
+            <h3>Network exposure</h3>
+            <p>Default bind is loopback. Set <code>ADMIN_TOKEN</code> before using <code>0.0.0.0</code>, and terminate HTTPS at a trusted reverse proxy.</p>
+          </article>
+          <article class="security-item">
+            <h3>Secrets at rest</h3>
+            <p>Session keys, DeepSeek tokens, and captured cookies are encrypted with AES-256-GCM. Backups and <code>data/</code> are still equivalent to passwords.</p>
+          </article>
+          <article class="security-item">
+            <h3>Admin access</h3>
+            <p>Use <code>ADMIN_IP_ALLOWLIST</code> for admin routes. Dashboard sessions are in memory and end when the process restarts.</p>
+          </article>
+          <article class="security-item">
+            <h3>API keys</h3>
+            <p>Issue one key per client. Keys are shown once, can be revoked, and support per-key request counters and rate limiting.</p>
+          </article>
+          <article class="security-item">
+            <h3>Audit trail</h3>
+            <p>Security events are written to <code>data/security-audit.jsonl</code> and shown in the dashboard, including logins and IP changes.</p>
+          </article>
+          <article class="security-item">
+            <h3>Attachment SSRF</h3>
+            <p>Remote image and file URLs are fetched by the router. Only send URLs you trust, or prefer data URLs and uploaded data.</p>
+          </article>
+        </div>
+      </section>
+
+      <section id="troubleshooting" class="doc-section">
+        <div class="section-head">
+          <p class="section-kicker">Support</p>
+          <h2>Troubleshooting</h2>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Symptom</th><th>Fix</th></tr></thead>
+            <tbody>
+              <tr><td>Port 9099 is already in use</td><td>Run with <code>PORT=9100 npm start</code> or stop the other process.</td></tr>
+              <tr><td>All Claude accounts return 403 or 429</td><td>Open <strong>Accounts → Test</strong> for each account to verify the session and recapture Cloudflare cookies. Try a residential network if Node's TLS fingerprint is blocked.</td></tr>
+              <tr><td>Account shows <strong>reauth</strong> with a decryption message</td><td>Restore <code>DATA_ENCRYPTION_KEY</code> / <code>data/.enc-key</code>, or remove and re-add the account.</td></tr>
+              <tr><td>DeepSeek token rejected</td><td>Copy the <code>userToken</code> <code>value</code>, not the whole localStorage row. Sign in again if the token expired.</td></tr>
+              <tr><td>Browser login window does not open</td><td>Allow pop-ups, install Chrome/Edge/Brave, or set <code>BROWSER_PATH</code>. On a headless server use the extension or remote login tab.</td></tr>
+              <tr><td>Images or files fail</td><td>Check the 10-file / 20MB / 50MB limits and the MIME type. Remote URLs must be reachable from the router. The provider must support the attachment type.</td></tr>
+              <tr><td>Streaming stalls behind a proxy</td><td>Disable response buffering for <code>/v1</code> and keep the connection open. Cloudflare Tunnel works; some shared hosts do not.</td></tr>
+              <tr><td>Dashboard login rejects the token</td><td>Read the active container value with <code>docker exec zelon-router printenv ADMIN_TOKEN</code> and recreate the container after changes.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="faq" class="doc-section">
+        <div class="section-head">
+          <p class="section-kicker">FAQ</p>
+          <h2>Common questions</h2>
+        </div>
+        <div class="faq">
+          <details>
+            <summary>Is this an official Anthropic or DeepSeek product?</summary>
+            <p>No. Zelon Router is an independent, unofficial project that automates normal browser sessions on claude.ai and chat.deepseek.com.</p>
+          </details>
+          <details>
+            <summary>Does it need paid API keys?</summary>
+            <p>No. It uses free web accounts. You still create a router API key for your own clients so they can authenticate to the router.</p>
+          </details>
+          <details>
+            <summary>Can I use several accounts at once?</summary>
+            <p>Yes. Add any number of Claude and DeepSeek sessions. The router rotates across healthy accounts and fails over automatically.</p>
+          </details>
+          <details>
+            <summary>Do images, PDFs, and text files work?</summary>
+            <p>Yes. The router uploads attachments to the selected provider and attaches the returned file IDs. DeepSeek automatically uses its vision model for images.</p>
+          </details>
+          <details>
+            <summary>Is tool or function calling supported?</summary>
+            <p>Not yet. Prompts and multimodal parts are translated; OpenAI tool definitions and tool-result messages are not mapped to the web APIs.</p>
+          </details>
+          <details>
+            <summary>How long does a session last?</summary>
+            <p>Until the provider expires or revokes it. Claude sessions can last weeks but Cloudflare clearance is shorter. The dashboard marks expired accounts as <strong>reauth</strong>.</p>
+          </details>
+          <details>
+            <summary>Where is data stored?</summary>
+            <p>In <code>data/db.json</code> beside the app, plus <code>data/.enc-key</code>, browser profiles, and the security audit log. In Docker, mount the data volume persistently.</p>
+          </details>
+          <details>
+            <summary>Can I expose it to the internet?</summary>
+            <p>Yes, with HTTPS, <code>ADMIN_TOKEN</code>, API keys, an IP allow-list, and rate limits. A VPS with Node 22 and Chromium is the recommended setup.</p>
+          </details>
+        </div>
+      </section>
+
+      <section id="disclaimer" class="doc-section">
+        <div class="section-head">
+          <p class="section-kicker">Legal</p>
+          <h2>Disclaimer</h2>
+        </div>
+        <div class="callout callout-danger">
+          <div class="callout-title">Use at your own risk</div>
+          <p>Zelon Router is unofficial software that automates private web endpoints. It is not affiliated with Anthropic or DeepSeek. Use only accounts you own and comply with each provider's terms of service. Web APIs, headers, proof-of-work schemes, model catalogs, and rate limits can change without notice and may break this project. Free accounts are subject to provider limits, and aggressive automation may be flagged.</p>
+        </div>
+        <div class="last-updated">
+          <span>Documentation for Zelon Router v1.12.0</span>
+          <a href="https://github.com/Junaid5412/zelon-router/issues" target="_blank" rel="noopener noreferrer">Report an issue</a>
+        </div>
+      </section>
+
+      <footer class="site-footer">
+        <div class="footer-left">
+          <span class="brand-mark small" aria-hidden="true">Z</span>
+          <span>Zelon Router · built for local control.</span>
+        </div>
+        <div class="footer-links">
+          <a href="https://github.com/Junaid5412/zelon-router" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="https://github.com/Junaid5412/zelon-router/issues" target="_blank" rel="noopener noreferrer">Issues</a>
+          <a href="https://github.com/Junaid5412/zelon-router/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+          <a href="#overview">Back to top</a>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <script src="assets/docs.js" defer></script>
+</body>
+</html>
