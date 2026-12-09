@@ -40,6 +40,8 @@ RUN_AS=""
 if [ "$(id -u)" = "0" ] && id zelon >/dev/null 2>&1; then
   mkdir -p /app/data
   chown -R zelon:zelon /app/data 2>/dev/null || true
+  # X11 socket directory must exist (sticky, world-writable) before Xvfb drops root.
+  mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
   RUN_AS="setpriv --reuid=zelon --regid=zelon --init-groups --inh-caps=-all"
   export HOME=/home/zelon
 fi
