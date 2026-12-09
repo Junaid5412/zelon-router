@@ -252,6 +252,8 @@ If login fails:
 | `HOST` | `127.0.0.1` | Bind address; use `0.0.0.0` to expose on LAN |
 | `ADMIN_TOKEN` | *(empty)* | Required for network listeners and Compose. Enables dashboard login and requires a client key for chat completions |
 | `BROWSER_PATH` | auto-detect | Chrome/Edge/Brave executable for one-click login |
+| `TRUST_PROXY` | *(off)* | Set `1` behind Traefik/Nginx/Caddy so login limits, IP blocks and the audit log see the real client IP. Leave off when the router is reached directly |
+| `CLIENT_IP_HEADER` | `x-forwarded-for` | Header that carries the client IP when `TRUST_PROXY=1` |
 
 Examples (PowerShell):
 

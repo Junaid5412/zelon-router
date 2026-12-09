@@ -33,6 +33,17 @@ ensure_browser() {
 }
 ensure_browser
 
+# --- Drop root -------------------------------------------------------------------
+# Everything below runs as the unprivileged "zelon" user. Data written by older
+# versions (as root) is handed over first so nothing is lost.
+RUN_AS=""
+if [ "$(id -u)" = "0" ] && id zelon >/dev/null 2>&1; then
+  mkdir -p /app/data
+  chown -R zelon:zelon /app/data 2>/dev/null || true
+  RUN_AS="setpriv --reuid=zelon --regid=zelon --init-groups --inh-caps=-all"
+  export HOME=/home/zelon
+fi
+
 # --- Idempotent Xvfb startup -------------------------------------------------
 # `restart: unless-stopped` restarts the SAME container, so /tmp (and any prior
 # Xvfb) survives across restarts. A stale /tmp/.X{N}-lock or a leftover Xvfb
@@ -51,7 +62,7 @@ rm -f "/tmp/.X11-unix/X${DISPLAY_NUM}" 2>/dev/null || true
 
 XVFB_PID=""
 start_xvfb() {
-  Xvfb "$DISPLAY" -screen 0 "${XVFB_SCREEN:-1440x1024x24}" -nolisten tcp &
+  $RUN_AS Xvfb "$DISPLAY" -screen 0 "${XVFB_SCREEN:-1440x1024x24}" -nolisten tcp &
   XVFB_PID=$!
 }
 
@@ -88,7 +99,7 @@ cleanup() {
 }
 trap cleanup INT TERM
 
-node server.js &
+$RUN_AS node server.js &
 APP_PID=$!
 
 wait "$APP_PID"

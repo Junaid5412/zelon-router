@@ -1,14 +1,24 @@
+# Hostinger Docker Manager + Traefik (the "Ubuntu 24.04 with Docker and Traefik" template).
+# Set ADMIN_TOKEN in the project's environment before deploying, e.g. 64 random hex:
+#   node -p "require('node:crypto').randomBytes(32).toString('hex')"
+# The router is reached only through Traefik over HTTPS; no host port is opened.
 services:
   zelon-router:
     image: ghcr.io/junaid5412/zelon-router:latest
     container_name: zelon-router
     restart: unless-stopped
-    ports:
-      - "9099:9099"
     environment:
-      # A strong 64-hex default so the container starts. CHANGE THIS to your
-      # own secret before exposing it publicly (see Security panel > docs).
-      - ADMIN_TOKEN=5f2a9c4e8b1d6f3a9e4c7b2f8d1a5e6c3b9f7d4a8e1c2b5f7d3a9e6c4b1f8d2a
+      ADMIN_TOKEN: "${ADMIN_TOKEN:?Set a private ADMIN_TOKEN}"
+      TRUST_PROXY: "1"
+      CLIENT_IP_HEADER: "x-forwarded-for"
     volumes:
       - ./data:/app/data
     shm_size: "1gb"
+    security_opt:
+      - no-new-privileges:true
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.zelon-router.rule=Host(`${ROUTER_HOST:?Set ROUTER_HOST, e.g. router.example.com}`)"
+      - "traefik.http.routers.zelon-router.entrypoints=websecure"
+      - "traefik.http.routers.zelon-router.tls.certresolver=letsencrypt"
+      - "traefik.http.services.zelon-router.loadbalancer.server.port=9099"

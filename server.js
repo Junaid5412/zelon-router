@@ -70,6 +70,10 @@ if (isPublic && ADMIN_TOKEN && ADMIN_TOKEN.length < 32) {
   console.warn(`[security] ADMIN_TOKEN is only ${ADMIN_TOKEN.length} chars. 64 random hex is strongly recommended for a public host.`);
 }
 
+if (isPublic && !TRUST_PROXY) {
+  console.warn('[security] TRUST_PROXY is not set. Behind Traefik/Nginx/Caddy set TRUST_PROXY=1 so login limits and IP blocks see the real client IP.');
+}
+
 initStore();
 
 const STATIC_FILES = new Map([
@@ -115,10 +119,9 @@ for (const route of STATIC_FILES.keys()) {
 }
 
 function isSecureRequest(req) {
-  return Boolean(
-    req.socket?.encrypted ||
-      String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https',
-  );
+  if (req.socket?.encrypted) return true;
+  // Only a trusted reverse proxy may tell us the original scheme.
+  return TRUST_PROXY && String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https';
 }
 
 function isAdminAuthenticated(req, ip) {
@@ -237,6 +240,10 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/health' && method === 'GET') {
+      // Public health check reveals nothing about the install; details need admin.
+      if (!ADMIN_TOKEN || !isAdminAuthenticated(req, realIp)) {
+        return sendJson(res, 200, { status: 'ok' });
+      }
       const db = state();
       return sendJson(res, 200, {
         status: 'ok',
@@ -248,12 +255,11 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/auth-status' && method === 'GET') {
-      return sendJson(res, 200, {
-        required: Boolean(ADMIN_TOKEN),
-        authenticated: Boolean(ADMIN_TOKEN) ? isAdminAuthenticated(req, realIp) : true,
-        version: VERSION,
-        security: encryptionInfo(),
-      });
+      const authenticated = Boolean(ADMIN_TOKEN) ? isAdminAuthenticated(req, realIp) : true;
+      // Version and encryption details are shown only after sign-in.
+      return sendJson(res, 200, authenticated
+        ? { required: Boolean(ADMIN_TOKEN), authenticated, version: VERSION, security: encryptionInfo() }
+        : { required: Boolean(ADMIN_TOKEN), authenticated });
     }
 
     if (pathname === '/api/security/events' && method === 'GET') {
@@ -306,6 +312,8 @@ const server = http.createServer(async (req, res) => {
         if (failure?.until > Date.now()) failure.count += 1;
         else loginFailures.set(address, { count: 1, until: Date.now() + 300_000 });
         recordSecurityEvent({ type: 'login_failed', ip: address, ua: req.headers['user-agent'] });
+        // Constant delay makes password guessing much slower.
+        await new Promise((resolve) => setTimeout(resolve, 1500));
         return sendJson(res, 401, {
           error: {
             message: 'Invalid admin token.',
