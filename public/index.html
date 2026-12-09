@@ -69,7 +69,7 @@
         <span class="version" id="versionLabel">v1.0.0</span>
         <span class="foot-links">
           <a href="/health" target="_blank" rel="noreferrer">Health</a>
-          <button class="foot-link hidden" id="logoutBtn" data-action="logout" type="button">Lock</button>
+          <button class="foot-link hidden" id="logoutBtn" data-action="logout" type="button">Log out</button>
         </span>
       </div>
     </aside>
@@ -84,6 +84,10 @@
             <span class="live-dot small"></span>
             <span class="endpoint-text" id="endpointText">http://localhost:9099/v1</span>
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+          </button>
+          <button class="topbar-logout hidden" id="topLogoutBtn" data-action="logout" type="button" aria-label="Log out" title="Log out">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 16l-4-4 4-4"/><path d="M6 12h10"/></svg>
+            <span>Log out</span>
           </button>
         </div>
       </header>

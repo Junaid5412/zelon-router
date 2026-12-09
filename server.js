@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { handleApi, handleChatCompletions, handlePlayground } from './lib/api.js';
+import { checkApiKey, handleApi, handleChatCompletions, handlePlayground } from './lib/api.js';
 import {
   getLoginFrame,
   sendLoginInput,
@@ -229,6 +229,13 @@ const server = http.createServer(async (req, res) => {
       return res.end();
     }
     if (pathname === '/v1/models' && method === 'GET') {
+      // The model list is for API clients and the signed-in dashboard only.
+      const keyAuth = checkApiKey(req);
+      if (!keyAuth.ok && !isAdminAuthenticated(req, realIp)) {
+        return sendJson(res, keyAuth.status || 401, {
+          error: { message: keyAuth.message, type: 'invalid_request_error', code: 'invalid_api_key' },
+        });
+      }
       return sendJson(res, 200, {
         object: 'list',
         data: publicModelList(state().accounts),

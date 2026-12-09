@@ -359,6 +359,7 @@ async function refresh() {
     hideLogin();
     showApp();
     $('#logoutBtn')?.classList.toggle('hidden', !data.server?.adminAuth);
+    $('#topLogoutBtn')?.classList.toggle('hidden', !data.server?.adminAuth);
     if (
       state.chat.model !== 'auto' &&
       !data.models?.some(
@@ -412,45 +413,38 @@ function showLogin() {
   $('#appRoot')?.classList.add('hidden');
   gate.classList.remove('hidden');
   gate.innerHTML = `
-    <div class="auth-card">
-      <div class="auth-card-top">
-        <div class="auth-logo" aria-hidden="true">
-          <img src="/favicon.svg" width="34" height="34" alt="">
+    <div class="auth-scene" aria-hidden="true">
+      <span class="auth-orb auth-orb-a"></span>
+      <span class="auth-orb auth-orb-b"></span>
+      <span class="auth-orb auth-orb-c"></span>
+      <span class="auth-grid"></span>
+    </div>
+    <div class="auth-card auth-glass">
+      <div class="auth-brand">
+        <div class="auth-logo-ring" aria-hidden="true">
+          <img src="/favicon.svg" width="40" height="40" alt="">
         </div>
-        <div class="auth-headline">
-          <span class="auth-badge"><span class="live-dot small"></span> Zelon Router · admin</span>
-          <h1>Unlock the dashboard</h1>
-          <p>Enter your <code>ADMIN_TOKEN</code> to manage the account pool, API keys and routing.</p>
-        </div>
-      </div>
-
-      <div class="auth-live" id="authLive">
-        <div class="auth-live-head">
-          <span class="auth-live-title">OpenAI-compatible endpoint</span>
-          <button class="auth-live-refresh" id="authModelsRefresh" type="button" aria-label="Refresh models">Refresh</button>
-        </div>
-        <code class="auth-live-url" id="authLiveUrl">/v1/models …</code>
-        <div class="auth-live-list" id="authModelsList" aria-label="Available models">
-          <span class="auth-live-idle">Loading live model catalog…</span>
-        </div>
+        <span class="auth-kicker">Zelon Router</span>
+        <h1>Welcome back</h1>
+        <p>Enter your admin token to unlock the control room.</p>
       </div>
 
       <form class="auth-form" id="loginForm" autocomplete="on">
         <label class="auth-label" for="loginToken">Admin token</label>
         <div class="auth-input-wrap">
-          <input id="loginToken" name="token" type="password" autocomplete="current-password" placeholder="Enter ADMIN_TOKEN" required spellcheck="false">
+          <svg class="auth-input-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+          <input id="loginToken" name="token" type="password" autocomplete="current-password" placeholder="••••••••••••••••" required spellcheck="false">
           <button class="auth-eye" id="loginEye" type="button" aria-label="Show token">show</button>
         </div>
         <div class="auth-error hidden" id="loginError"></div>
-        <button class="btn primary auth-submit" id="loginSubmit" type="submit">Unlock dashboard</button>
+        <button class="auth-submit auth-glow" id="loginSubmit" type="submit">Unlock</button>
       </form>
 
-      <div class="auth-note">
-        Set by the router operator. Secrets are encrypted at rest; every login attempt is logged in the Security panel.
+      <div class="auth-foot">
+        <span class="auth-chip"><span class="live-dot small"></span> Secure session</span>
+        <span class="auth-chip">Every attempt is logged</span>
       </div>
     </div>`;
-
-  loadAuthModels();
 
   const form = $('#loginForm', gate);
   const input = $('#loginToken', gate);
@@ -512,50 +506,9 @@ function showLogin() {
     } finally {
       submit.disabled = false;
       submit.classList.remove('loading');
-      submit.textContent = 'Unlock dashboard';
+      submit.textContent = 'Unlock';
     }
   });
-
-  const refreshBtn = $('#authModelsRefresh', gate);
-  if (refreshBtn) refreshBtn.addEventListener('click', () => loadAuthModels());
-}
-
-// Live model fetch point on the login page: pulls the public, OpenAI-compatible
-// /v1/models endpoint (no auth) and previews the available models.
-function loadAuthModels() {
-  const listEl = $('#authModelsList');
-  const urlEl = $('#authLiveUrl');
-  if (!listEl) return;
-  listEl.innerHTML = '<span class="auth-live-idle">Loading live model catalog…</span>';
-
-  const base = `${location.origin}/v1`;
-  if (urlEl) urlEl.textContent = `${location.host}/v1/chat/completions`;
-
-  fetch('/v1/models', { credentials: 'same-origin' })
-    .then((response) => response.json().catch(() => null))
-    .then((payload) => {
-      const models = Array.isArray(payload?.data) ? payload.data : [];
-      if (models.length === 0) {
-        listEl.innerHTML = '<span class="auth-live-idle">No models reported yet.</span>';
-        return;
-      }
-      const top = models.slice(0, 6);
-      listEl.innerHTML = top
-        .map(
-          (model) => `
-          <span class="auth-live-item" title="${esc(model.id)}">
-            <span class="auth-live-dot"></span>
-            <span class="auth-live-name">${esc(model.name || model.id)}</span>
-            ${model.efforts?.length ? `<span class="auth-live-effort">${esc(model.efforts.join(' · '))}</span>` : ''}
-          </span>`,
-        )
-        .join('') +
-        (models.length > 6 ? `<span class="auth-live-more">+${models.length - 6} more</span>` : '');
-      if (urlEl) urlEl.textContent = `${location.host}/v1`;
-    })
-    .catch(() => {
-      listEl.innerHTML = '<span class="auth-live-idle">Model catalog unavailable.</span>';
-    });
 }
 
 function renderSidebar() {
