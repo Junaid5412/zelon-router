@@ -10,6 +10,7 @@ import {
 import { addBlockedIp, flush, getBlockedIps, initStore, paths, removeBlockedIp, state } from './lib/store.js';
 import { publicModelList } from './lib/models.js';
 import { handleMemoryApi } from './lib/memory.js';
+import { requireDangerConfirm } from './lib/confirm.js';
 import { VERSION, RouterError } from './lib/util.js';
 import {
   ADMIN_COOKIE,
@@ -196,6 +197,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   const realIp = clientIp(req, { trustProxy: TRUST_PROXY, clientIpHeader: CLIENT_IP_HEADER });
+  req.zelonIp = realIp;
 
   // Hard block: a blocked IP/device is rejected before anything else, even when
   // it arrives through a proxy/VPN, because we match the *real* client IP.
@@ -306,6 +308,11 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/security/unblock' && method === 'POST') {
       if (!isAdminAuthenticated(req, realIp)) {
         return sendJson(res, 401, { error: { message: 'Admin login required.', code: 'admin_auth' } });
+      }
+      try {
+        await requireDangerConfirm(req, 'unblock ip');
+      } catch (error) {
+        return sendJson(res, error.status || 403, { error: { message: error.message, code: error.code } });
       }
       const body = await readJson(req, 4096);
       const ip = String(body.ip || '').trim();

@@ -16,6 +16,14 @@ const PAGES = {
     title: 'API Keys',
     subtitle: 'Control which clients can reach your OpenAI-compatible endpoint.',
   },
+  combos: {
+    title: 'Combos',
+    subtitle: 'Model combos, smart fallback and image routing.',
+  },
+  memory: {
+    title: 'Memory',
+    subtitle: 'Saved notes and chat history for each API key and its users.',
+  },
   playground: {
     title: 'Playground',
     subtitle: 'Test the pool without writing any code.',
@@ -38,6 +46,8 @@ function lineIcon(path) {
   return `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
 }
 const ICON = {
+  edit: lineIcon('M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3Z M13.5 7.5l3 3'),
+  image: lineIcon('M4 5h16v14H4z M4 16l5-5 4 4 3-3 4 4 M15 9h.01'),
   memory: lineIcon('M9 4a3 3 0 0 0-3 3v.2A3 3 0 0 0 4 10a3 3 0 0 0 1 5.2V16a3 3 0 0 0 3 3h1m6-15a3 3 0 0 1 3 3v.2A3 3 0 0 1 20 10a3 3 0 0 1-1 5.2V16a3 3 0 0 1-3 3h-1M12 4v15'),
   close: lineIcon('m6 6 12 12M18 6 6 18'),
   upload: lineIcon('M12 16V3m-5 5 5-5 5 5M4 16v4h16v-4'),
@@ -256,6 +266,7 @@ function statusBadge(account) {
 async function api(path, options = {}) {
   const headers = { ...(options.headers || {}) };
   if (options.body !== undefined) headers['content-type'] = 'application/json';
+  if (options.confirm !== undefined) headers['x-confirm-password'] = options.confirm;
 
   const response = await fetch(path, {
     method: options.method || 'GET',
@@ -280,6 +291,96 @@ async function api(path, options = {}) {
     throw error;
   }
   return payload;
+}
+
+/* ---------- Password-protected confirmation for anything destructive ----------
+   Shows what will be deleted, asks for the admin password, and runs the action
+   with that password (the server checks it again). Wrong password keeps the
+   dialog open with the error; nothing is deleted. */
+function dangerConfirm({ title, message, details = [], confirmLabel = 'Delete', run }) {
+  return new Promise((resolve) => {
+    const needsPassword = Boolean(state.data?.server?.adminAuth);
+    const overlay = document.createElement('div');
+    overlay.className = 'danger-overlay';
+    overlay.innerHTML = `
+      <div class="danger-box" role="alertdialog" aria-modal="true" aria-labelledby="dangerTitle" aria-describedby="dangerMsg">
+        <div class="danger-icon" aria-hidden="true">${lineIcon('M12 9v4m0 4h.01M10.3 3.9 2.4 17.5A2 2 0 0 0 4.1 20.5h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z')}</div>
+        <h2 id="dangerTitle">${esc(title)}</h2>
+        <p id="dangerMsg">${esc(message)}</p>
+        ${details.length ? `<ul class="danger-list">${details.map((item) => `<li>${esc(item)}</li>`).join('')}</ul>` : ''}
+        <form class="danger-form" autocomplete="off">
+          ${
+            needsPassword
+              ? `<label class="danger-label" for="dangerPass">Admin password</label>
+                 <div class="danger-pass">
+                   <input id="dangerPass" type="password" autocomplete="current-password" placeholder="Enter your admin password" required>
+                   <button type="button" class="danger-eye" aria-label="Show password">${lineIcon('M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z')}</button>
+                 </div>`
+              : `<label class="checkline"><input type="checkbox" id="dangerAck" required> I understand this cannot be undone</label>`
+          }
+          <div class="danger-error hidden" role="alert"></div>
+          <div class="danger-actions">
+            <button type="button" class="btn ghost" data-cancel>Cancel</button>
+            <button type="submit" class="btn danger-solid" ${needsPassword ? 'disabled' : 'disabled'}>${esc(confirmLabel)}</button>
+          </div>
+        </form>
+      </div>`;
+    document.body.appendChild(overlay);
+    const form = overlay.querySelector('form');
+    const submit = form.querySelector('[type=submit]');
+    const errorBox = overlay.querySelector('.danger-error');
+    const pass = overlay.querySelector('#dangerPass');
+    const ack = overlay.querySelector('#dangerAck');
+    const previousFocus = document.activeElement;
+
+    const finish = (value) => {
+      overlay.remove();
+      document.removeEventListener('keydown', onKey, true);
+      previousFocus?.focus?.();
+      resolve(value);
+    };
+    const onKey = (event) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        finish(false);
+      }
+    };
+    document.addEventListener('keydown', onKey, true);
+    overlay.addEventListener('click', (event) => {
+      if (event.target === overlay || event.target.closest('[data-cancel]')) finish(false);
+    });
+    const sync = () => {
+      submit.disabled = needsPassword ? !pass.value : !ack.checked;
+    };
+    (pass || ack).addEventListener('input', sync);
+    ack?.addEventListener('change', sync);
+    overlay.querySelector('.danger-eye')?.addEventListener('click', () => {
+      pass.type = pass.type === 'password' ? 'text' : 'password';
+      pass.focus();
+    });
+    setTimeout(() => (pass || overlay.querySelector('[data-cancel]')).focus(), 30);
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      errorBox.classList.add('hidden');
+      submit.disabled = true;
+      const label = submit.textContent;
+      submit.textContent = 'Checking…';
+      try {
+        await run(needsPassword ? pass.value : 'confirm');
+        finish(true);
+      } catch (error) {
+        errorBox.textContent = error.message;
+        errorBox.classList.remove('hidden');
+        submit.textContent = label;
+        if (pass) {
+          pass.value = '';
+          pass.focus();
+        }
+        sync();
+      }
+    });
+  });
 }
 
 function toast(message, tone = 'info') {
@@ -631,6 +732,12 @@ function renderCurrentPage(force = false) {
       break;
     case 'keys':
       renderKeys();
+      break;
+    case 'combos':
+      renderCombosPage();
+      break;
+    case 'memory':
+      renderMemoryPage();
       break;
     case 'playground':
       renderPlayground();
@@ -1503,11 +1610,18 @@ function openImportAccounts() {
           const mode = $('#importMode', root).value;
           const verify = $('#importVerify', root).checked;
 
-          if (
-            mode === 'replace' &&
-            !window.confirm('Replace the entire account pool with this file?')
-          ) {
-            return;
+          let confirmPassword;
+          if (mode === 'replace' && state.data.accounts.length) {
+            const ok = await dangerConfirm({
+              title: 'Replace the whole account pool?',
+              message: 'Every connected account is removed and replaced with the accounts in this file.',
+              details: [`${state.data.accounts.length} current account${state.data.accounts.length === 1 ? '' : 's'} will be removed`],
+              confirmLabel: 'Replace accounts',
+              run: async (password) => {
+                confirmPassword = password;
+              },
+            });
+            if (!ok) return;
           }
 
           errorBox.classList.add('hidden');
@@ -1522,6 +1636,7 @@ function openImportAccounts() {
             const result = await api('/api/accounts/import', {
               method: 'POST',
               body,
+              ...(confirmPassword !== undefined ? { confirm: confirmPassword } : {}),
             });
             close();
             toast(
@@ -2139,132 +2254,449 @@ function keysTable(keys) {
     </div>`;
 }
 
-/* ---------- Per-key memory & history ---------- */
+/* ============================================================
+   Combos page
+   ============================================================ */
 
-function openKeyMemory(key) {
-  const base = `/api/keys/${encodeURIComponent(key.id)}`;
+function modelDisplayName(id) {
+  const model = catalogModels().find((m) => m.id === id || m.web === id);
+  return model?.name || id;
+}
+
+function renderCombosPage() {
+  const settings = state.data.settings;
+  const combos = settings.combos || [];
+  const smart = settings.smartFallback !== false;
+  $('#view').innerHTML = `
+    <div class="page-head">
+      <div>
+        <h2>Combos <span class="count-chip">${combos.length}</span></h2>
+        <p>Named model lists the router tries in order. Pick a combo anywhere you pick a model.</p>
+      </div>
+      <button class="btn primary" type="button" id="comboCreate">${ICON.plus} New combo</button>
+    </div>
+
+    <div class="card route-card">
+      <div class="route-top">
+        <div>
+          <h3>Smart fallback</h3>
+          <p>When a model fails on every account, the router moves to the closest model instead of returning an error.</p>
+        </div>
+        <label class="switch-lg" title="Smart fallback">
+          <input type="checkbox" id="smartToggle" role="switch" ${smart ? 'checked' : ''}>
+          <span></span>
+        </label>
+      </div>
+      <ol class="route-flow">
+        <li><span>1</span><div><strong>Your model, every account</strong><small>Tried on each account that has it.</small></div></li>
+        <li><span>2</span><div><strong>Same AI, closest model</strong><small>Same family first, e.g. another Sonnet.</small></div></li>
+        <li><span>3</span><div><strong>Other AIs</strong><small>The closest model of another provider.</small></div></li>
+        <li class="vision"><span>${ICON.image || '◎'}</span><div><strong>Images</strong><small>Always sent to a model that can see them.</small></div></li>
+      </ol>
+    </div>
+
+    <div class="combo-grid">
+      ${
+        combos.length
+          ? combos.map(comboCardHTML).join('')
+          : `<div class="card empty-combos">
+              <h3>No combos yet</h3>
+              <p>Example: <strong>Coding</strong> = DeepSeek Expert → Sonnet 5.5 → DeepSeek Chat.</p>
+              <button class="btn primary" type="button" data-combo-new>${ICON.plus} Create your first combo</button>
+            </div>`
+      }
+    </div>
+  `;
+
+  $('#comboCreate').addEventListener('click', () => openComboEditor(null));
+  $('#view').querySelector('[data-combo-new]')?.addEventListener('click', () => openComboEditor(null));
+  $('#smartToggle').addEventListener('change', async (event) => {
+    try {
+      const result = await api('/api/settings', { method: 'PUT', body: { smartFallback: event.target.checked } });
+      state.data.settings = result.settings;
+      toast(event.target.checked ? 'Smart fallback on' : 'Smart fallback off', 'success');
+    } catch (error) {
+      event.target.checked = !event.target.checked;
+      toast(error.message, 'error');
+    }
+  });
+  $('#view').querySelectorAll('[data-combo-act]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const combo = (state.data.settings.combos || []).find((item) => item.id === button.dataset.id);
+      if (!combo) return;
+      const act = button.dataset.comboAct;
+      if (act === 'edit') openComboEditor(combo);
+      if (act === 'copy') {
+        await copyText(`combo/${combo.id}`);
+        toast('Model id copied', 'success');
+      }
+      if (act === 'try') {
+        state.chat.model = `combo/${combo.id}`;
+        navigate('playground');
+      }
+      if (act === 'delete') {
+        const ok = await dangerConfirm({
+          title: `Delete combo "${combo.name}"?`,
+          message: `Apps or chats that use combo/${combo.id} will get an error until they pick another model.`,
+          details: combo.models.map((id, i) => `${i + 1}. ${modelDisplayName(id)}`),
+          confirmLabel: 'Delete combo',
+          run: (password) => api(`/api/combos/${encodeURIComponent(combo.id)}`, { method: 'DELETE', confirm: password }),
+        });
+        if (ok) {
+          toast('Combo deleted', 'success');
+          if (state.chat.model === `combo/${combo.id}`) state.chat.model = 'auto';
+          await refresh();
+        }
+      }
+    });
+  });
+}
+
+function comboCardHTML(combo) {
+  const steps = combo.models
+    .map((id, i) => `<span class="chain-step"><b>${i + 1}</b>${esc(modelDisplayName(id))}<small>${esc(modelProviderLabel(id))}</small></span>`)
+    .join('<span class="chain-arrow" aria-hidden="true">→</span>');
+  return `
+    <article class="card combo-card">
+      <header>
+        <div>
+          <h3>${esc(combo.name)}</h3>
+          <button type="button" class="combo-idchip" data-combo-act="copy" data-id="${esc(combo.id)}" title="Copy model id">combo/${esc(combo.id)} ${ICON.copy || ''}</button>
+        </div>
+        <span class="combo-badge ${combo.fallback !== false ? 'on' : ''}">${combo.fallback !== false ? 'Then smart fallback' : 'Only these models'}</span>
+      </header>
+      <div class="chain">${steps}</div>
+      <footer>
+        <button type="button" class="btn ghost tiny" data-combo-act="try" data-id="${esc(combo.id)}">Try in Playground</button>
+        <span class="spacer"></span>
+        <button type="button" class="act-btn" data-combo-act="edit" data-id="${esc(combo.id)}">${ICON.edit || ''}<span>Edit</span></button>
+        <button type="button" class="act-btn act-danger" data-combo-act="delete" data-id="${esc(combo.id)}">${ICON.trash}<span>Delete</span></button>
+      </footer>
+    </article>`;
+}
+
+function openComboEditor(existing) {
+  const draft = existing
+    ? { name: existing.name, models: [...existing.models], fallback: existing.fallback !== false }
+    : { name: '', models: [], fallback: true };
+  const models = catalogModels();
+
+  const stepsHTML = () =>
+    draft.models.length
+      ? draft.models
+          .map(
+            (id, i) => `<li class="combo-step">
+              <span class="combo-num">${i + 1}</span>
+              <span class="combo-model"><strong>${esc(modelDisplayName(id))}</strong><small>${esc(modelProviderLabel(id))}${modelLooksVision(id) ? ' · reads images' : ''}${models.some((m) => m.id === id || m.web === id) ? '' : ' · not on any account'}</small></span>
+              <span class="combo-tools">
+                <button type="button" class="combo-btn" data-op="up" data-i="${i}" aria-label="Move up" ${i === 0 ? 'disabled' : ''}>↑</button>
+                <button type="button" class="combo-btn" data-op="down" data-i="${i}" aria-label="Move down" ${i === draft.models.length - 1 ? 'disabled' : ''}>↓</button>
+                <button type="button" class="combo-btn danger" data-op="remove" data-i="${i}" aria-label="Remove">×</button>
+              </span>
+            </li>`,
+          )
+          .join('')
+      : '<li class="combo-empty">No models yet — add the first one below.</li>';
+  const optionsHTML = () =>
+    models
+      .filter((m) => !draft.models.includes(m.id))
+      .map((m) => `<option value="${esc(m.id)}">${esc(m.name || m.id)} · ${esc(modelProviderLabel(m.id))}</option>`)
+      .join('');
+
   openModal(
     `
     <div class="modal-head">
       <div>
-        <h2>Memory · ${esc(key.name)}</h2>
-        <p>Only requests made with this key see these notes and this key's chat history. Notes can be for everyone using the key or for one user.</p>
+        <h2>${existing ? 'Edit combo' : 'New combo'}</h2>
+        <p>Models run top to bottom. Each one is tried on every account that has it before the next.</p>
       </div>
       <button class="icon-btn" data-close aria-label="Close">${ICON.close}</button>
     </div>
-    <div class="mem-body">
-      <label class="mem-toggle">
-        <span><strong>Use saved memory in replies</strong><small>Adds this key's notes (and the caller's user notes) to every request.</small></span>
-        <input type="checkbox" id="memEnabled" role="switch" ${key.memory !== false ? 'checked' : ''}>
-      </label>
-      <form class="mem-add" id="memAdd">
-        <textarea id="memText" rows="2" maxlength="1000" placeholder="Something to remember, e.g. “Reply in Roman Urdu” or “Customer prefers short answers”"></textarea>
-        <div class="mem-add-row">
-          <input id="memUser" placeholder="User id (optional — empty = everyone on this key)" maxlength="128" autocomplete="off">
-          <button class="btn primary" type="submit">Save note</button>
+    <form id="comboForm" class="combo-form">
+      <label class="field"><span>Name</span><input id="cfName" maxlength="40" placeholder="e.g. Coding" value="${esc(draft.name)}" required></label>
+      <div class="cf-id">Model id: <code id="cfId">combo/${esc(comboSlugClient(draft.name) || '…')}</code></div>
+      <div class="cf-label">Models in order</div>
+      <ol class="combo-steps" id="cfSteps">${stepsHTML()}</ol>
+      <div class="combo-add">
+        <select id="cfAdd" aria-label="Model to add">${optionsHTML()}</select>
+        <button type="button" class="btn ghost" id="cfAddBtn">${ICON.plus} Add</button>
+      </div>
+      <label class="checkline"><input type="checkbox" id="cfFallback" ${draft.fallback ? 'checked' : ''}> When all of these fail, continue with smart fallback</label>
+      <div class="form-error hidden" id="cfError"></div>
+    </form>
+    <div class="modal-actions">
+      <button class="btn ghost" type="button" data-close>Cancel</button>
+      <button class="btn primary" type="submit" form="comboForm">${existing ? 'Save changes' : 'Create combo'}</button>
+    </div>
+  `,
+    {
+      onMount({ root, close }) {
+        const steps = $('#cfSteps', root);
+        const add = $('#cfAdd', root);
+        const redraw = () => {
+          steps.innerHTML = stepsHTML();
+          add.innerHTML = optionsHTML();
+          $('#cfAddBtn', root).disabled = !add.options.length || draft.models.length >= 8;
+        };
+        redraw();
+        $('#cfName', root).addEventListener('input', (event) => {
+          draft.name = event.target.value;
+          $('#cfId', root).textContent = `combo/${comboSlugClient(draft.name) || '…'}`;
+        });
+        $('#cfAddBtn', root).addEventListener('click', () => {
+          if (add.value && !draft.models.includes(add.value) && draft.models.length < 8) draft.models.push(add.value);
+          redraw();
+        });
+        steps.addEventListener('click', (event) => {
+          const button = event.target.closest('[data-op]');
+          if (!button) return;
+          const i = Number(button.dataset.i);
+          if (button.dataset.op === 'up' && i > 0) [draft.models[i - 1], draft.models[i]] = [draft.models[i], draft.models[i - 1]];
+          if (button.dataset.op === 'down' && i < draft.models.length - 1) [draft.models[i + 1], draft.models[i]] = [draft.models[i], draft.models[i + 1]];
+          if (button.dataset.op === 'remove') draft.models.splice(i, 1);
+          redraw();
+        });
+        $('#comboForm', root).addEventListener('submit', async (event) => {
+          event.preventDefault();
+          const errorBox = $('#cfError', root);
+          errorBox.classList.add('hidden');
+          draft.fallback = $('#cfFallback', root).checked;
+          if (!draft.name.trim() || !draft.models.length) {
+            errorBox.textContent = 'Give the combo a name and at least one model.';
+            errorBox.classList.remove('hidden');
+            return;
+          }
+          try {
+            await api(existing ? `/api/combos/${encodeURIComponent(existing.id)}` : '/api/combos', {
+              method: existing ? 'PUT' : 'POST',
+              body: draft,
+            });
+            close();
+            toast(existing ? 'Combo saved' : 'Combo created', 'success');
+            await refresh();
+          } catch (error) {
+            errorBox.textContent = error.message;
+            errorBox.classList.remove('hidden');
+          }
+        });
+      },
+    },
+  );
+}
+
+/* ============================================================
+   Memory page
+   ============================================================ */
+
+function renderMemoryPage() {
+  const keys = state.data.keys || [];
+  if (!keys.length) {
+    $('#view').innerHTML = `
+      <div class="card empty-combos">
+        <h3>No API keys yet</h3>
+        <p>Memory and chat history are kept per API key. Create a key first.</p>
+        <button class="btn primary" type="button" data-nav="keys">Go to API keys</button>
+      </div>`;
+    return;
+  }
+  if (!keys.some((key) => key.id === state.memoryKey)) state.memoryKey = keys[0].id;
+  const key = keys.find((item) => item.id === state.memoryKey);
+
+  $('#view').innerHTML = `
+    <div class="memory-layout">
+      <aside class="card mem-keys">
+        <div class="mem-keys-head">API keys</div>
+        <select class="mem-key-select" id="memKeySelect" aria-label="API key">
+          ${keys.map((k) => `<option value="${esc(k.id)}" ${k.id === key.id ? 'selected' : ''}>${esc(k.name)} · ${fmtNum(k.memoryCount || 0)} notes</option>`).join('')}
+        </select>
+        <div class="mem-key-list">
+          ${keys
+            .map(
+              (k) => `<button type="button" class="mem-key ${k.id === key.id ? 'active' : ''}" data-mem-key="${esc(k.id)}">
+                <span class="mem-key-name">${esc(k.name)}</span>
+                <span class="mem-key-meta">${k.memory === false ? 'memory off' : `${fmtNum(k.memoryCount || 0)} notes`} · ${esc(k.prefix)}</span>
+              </button>`,
+            )
+            .join('')}
         </div>
-      </form>
-      <div id="memList" class="mem-list"><div class="small-empty">Loading…</div></div>
-      <details class="mem-help">
-        <summary>Use it from your app</summary>
-        <pre class="mono small">POST /v1/chat/completions
-  "user": "customer-42",          ← keeps each person's history apart
-  "session_id": "chat-1",         ← one conversation (optional)
-  "remember": "Likes short replies"  ← save a note while chatting
-  "memory": false                 ← skip memory for one request
+      </aside>
+
+      <section class="mem-main">
+        <div class="card mem-hero">
+          <div class="mem-hero-top">
+            <div>
+              <h3>${esc(key.name)}</h3>
+              <p>Only requests made with this key see these notes and this key's chat history.</p>
+            </div>
+            <label class="switch-lg" title="Use saved memory in replies">
+              <input type="checkbox" id="memEnabled" role="switch" ${key.memory !== false ? 'checked' : ''}>
+              <span></span>
+            </label>
+          </div>
+          <div class="mem-hero-actions">
+            <button class="btn ghost tiny" type="button" id="memClearHistory">Clear chat history</button>
+            <button class="btn ghost tiny danger-text" type="button" id="memClearAll">Delete all notes</button>
+          </div>
+        </div>
+
+        <div class="card mem-card">
+          <h3>Add a note</h3>
+          <form class="mem-add" id="memAdd">
+            <textarea id="memText" rows="2" maxlength="1000" placeholder="Something to remember, e.g. “Reply in Roman Urdu” or “Customer prefers short answers”"></textarea>
+            <div class="mem-add-row">
+              <input id="memUser" placeholder="User id (optional — empty = everyone on this key)" maxlength="128" autocomplete="off">
+              <button class="btn primary" type="submit">Save note</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card mem-card">
+          <div class="mem-list-head">
+            <h3>Saved notes</h3>
+            <input id="memSearch" class="mem-search" placeholder="Search notes or users" autocomplete="off">
+          </div>
+          <div id="memList" class="mem-list"><div class="small-empty">Loading…</div></div>
+        </div>
+
+        <details class="card mem-card mem-help">
+          <summary>Use memory from your app</summary>
+          <pre class="mono small">POST /v1/chat/completions
+  "user": "customer-42",            ← keeps each person's history apart
+  "session_id": "chat-1",           ← one conversation (optional)
+  "remember": "Likes short replies" ← save a note while chatting
+  "memory": false                   ← skip memory for one request
 
 GET    /v1/memory?user=customer-42
 POST   /v1/memory   {"user":"customer-42","content":"..."}
 DELETE /v1/memory/&lt;id&gt;?user=customer-42
 DELETE /v1/history?user=customer-42   ← forget that user's chats</pre>
-      </details>
+        </details>
+      </section>
     </div>
-    <div class="modal-actions">
-      <button class="btn ghost" type="button" id="memClearHistory">Clear chat history</button>
-      <button class="btn ghost danger-text" type="button" id="memClearAll">Delete all notes</button>
-      <button class="btn ghost" type="button" data-close>Close</button>
-    </div>
-  `,
-    {
-      wide: true,
-      onMount({ root }) {
-        const list = $('#memList', root);
-        async function load() {
-          try {
-            const data = await api(`${base}/memory`);
-            const scopes = data.scopes.filter((scope) => scope.items.length);
-            if (!scopes.length) {
-              list.innerHTML = '<div class="small-empty">No notes yet. Save one above, or send <code>"remember"</code> in a chat request.</div>';
-              return;
-            }
-            scopes.sort((a, b) => (a.user ? 1 : 0) - (b.user ? 1 : 0));
-            list.innerHTML = scopes
-              .map(
-                (scope) => `<div class="mem-group">
-                  <div class="mem-group-head">${scope.user ? `User <code>${esc(scope.user)}</code>` : 'Everyone on this key'} <span class="muted">· ${scope.items.length}</span></div>
-                  ${scope.items
-                    .map(
-                      (item) => `<div class="mem-item"><span>${esc(item.content)}</span><small>${esc(item.source || '')} · ${esc(timeAgo(item.created_at))}</small><button type="button" class="combo-btn danger" data-del-mem="${esc(item.id)}" aria-label="Delete note">×</button></div>`,
-                    )
-                    .join('')}
-                </div>`,
-              )
-              .join('');
-          } catch (error) {
-            list.innerHTML = `<div class="callout warn">${esc(error.message)}</div>`;
-          }
-        }
-        load();
-        $('#memEnabled', root).addEventListener('change', async (event) => {
-          try {
-            await api(`${base}/memory`, { method: 'PATCH', body: { memory: event.target.checked } });
-            key.memory = event.target.checked;
-            toast(event.target.checked ? 'Memory on for this key' : 'Memory off for this key', 'success');
-          } catch (error) {
-            event.target.checked = !event.target.checked;
-            toast(error.message, 'error');
-          }
-        });
-        $('#memAdd', root).addEventListener('submit', async (event) => {
-          event.preventDefault();
-          const content = $('#memText', root).value.trim();
-          if (!content) return;
-          try {
-            await api(`${base}/memory`, { method: 'POST', body: { content, user: $('#memUser', root).value.trim() } });
-            $('#memText', root).value = '';
-            toast('Note saved', 'success');
-            load();
-          } catch (error) {
-            toast(error.message, 'error');
-          }
-        });
-        list.addEventListener('click', async (event) => {
-          const del = event.target.closest('[data-del-mem]');
-          if (!del) return;
-          try {
-            await api(`${base}/memory/${encodeURIComponent(del.dataset.delMem)}`, { method: 'DELETE' });
-            load();
-          } catch (error) {
-            toast(error.message, 'error');
-          }
-        });
-        $('#memClearAll', root).addEventListener('click', async () => {
-          if (!window.confirm(`Delete every saved note for "${key.name}" (all users)? This cannot be undone.`)) return;
-          const result = await api(`${base}/memory`, { method: 'DELETE' });
-          toast(`${result.removed} note${result.removed === 1 ? '' : 's'} deleted`, 'success');
-          load();
-        });
-        $('#memClearHistory', root).addEventListener('click', async () => {
-          if (!window.confirm(`Forget the remembered chat history of "${key.name}"? Next requests start fresh conversations.`)) return;
-          const result = await api(`${base}/history`, { method: 'DELETE' });
-          toast(`Chat history cleared (${result.removed})`, 'success');
-        });
+  `;
+
+  const base = `/api/keys/${encodeURIComponent(key.id)}`;
+  let scopes = [];
+  const list = $('#memList');
+
+  const draw = () => {
+    const q = ($('#memSearch')?.value || '').trim().toLowerCase();
+    const groups = scopes
+      .map((scope) => ({
+        ...scope,
+        items: scope.items.filter((item) => !q || item.content.toLowerCase().includes(q) || String(scope.user || 'everyone').toLowerCase().includes(q)),
+      }))
+      .filter((scope) => scope.items.length)
+      .sort((a, b) => (a.user ? 1 : 0) - (b.user ? 1 : 0));
+    if (!groups.length) {
+      list.innerHTML = q
+        ? '<div class="small-empty">No notes match your search.</div>'
+        : '<div class="small-empty">No notes yet. Add one above, or send <code>"remember"</code> in a chat request.</div>';
+      return;
+    }
+    list.innerHTML = groups
+      .map(
+        (scope) => `<div class="mem-group">
+          <div class="mem-group-head">${scope.user ? `User <code>${esc(scope.user)}</code>` : 'Everyone on this key'} <span class="muted">· ${scope.items.length}</span></div>
+          ${scope.items
+            .map(
+              (item) => `<div class="mem-item"><span>${esc(item.content)}</span><small>${esc(item.source || '')} · ${esc(timeAgo(item.created_at))}</small><button type="button" class="combo-btn danger" data-del-mem="${esc(item.id)}" data-user="${esc(scope.user || '')}" aria-label="Delete note">×</button></div>`,
+            )
+            .join('')}
+        </div>`,
+      )
+      .join('');
+  };
+
+  const load = async () => {
+    try {
+      const data = await api(`${base}/memory`);
+      scopes = data.scopes;
+      draw();
+    } catch (error) {
+      list.innerHTML = `<div class="callout warn">${esc(error.message)}</div>`;
+    }
+  };
+  load();
+
+  const pick = (id) => {
+    state.memoryKey = id;
+    renderMemoryPage();
+  };
+  $('#view').querySelectorAll('[data-mem-key]').forEach((button) => button.addEventListener('click', () => pick(button.dataset.memKey)));
+  $('#memKeySelect').addEventListener('change', (event) => pick(event.target.value));
+  $('#memSearch').addEventListener('input', draw);
+
+  $('#memEnabled').addEventListener('change', async (event) => {
+    try {
+      await api(`${base}/memory`, { method: 'PATCH', body: { memory: event.target.checked } });
+      key.memory = event.target.checked;
+      toast(event.target.checked ? 'Memory on for this key' : 'Memory off for this key', 'success');
+    } catch (error) {
+      event.target.checked = !event.target.checked;
+      toast(error.message, 'error');
+    }
+  });
+
+  $('#memAdd').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const content = $('#memText').value.trim();
+    if (!content) return;
+    try {
+      await api(`${base}/memory`, { method: 'POST', body: { content, user: $('#memUser').value.trim() } });
+      $('#memText').value = '';
+      toast('Note saved', 'success');
+      load();
+      refresh({ background: true });
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  });
+
+  list.addEventListener('click', async (event) => {
+    const del = event.target.closest('[data-del-mem]');
+    if (!del) return;
+    const text = del.closest('.mem-item')?.querySelector('span')?.textContent || '';
+    const ok = await dangerConfirm({
+      title: 'Delete this note?',
+      message: 'The router stops adding it to replies for this key.',
+      details: [text.length > 140 ? `${text.slice(0, 140)}…` : text, del.dataset.user ? `User: ${del.dataset.user}` : 'For everyone on this key'],
+      confirmLabel: 'Delete note',
+      run: (password) => api(`${base}/memory/${encodeURIComponent(del.dataset.delMem)}`, { method: 'DELETE', confirm: password }),
+    });
+    if (ok) {
+      toast('Note deleted', 'success');
+      load();
+    }
+  });
+
+  $('#memClearAll').addEventListener('click', async () => {
+    const total = scopes.reduce((sum, scope) => sum + scope.items.length, 0);
+    const ok = await dangerConfirm({
+      title: `Delete all notes of "${key.name}"?`,
+      message: 'Every saved note for this key and all of its users is deleted.',
+      details: [`${total} note${total === 1 ? '' : 's'}`, `${scopes.filter((scope) => scope.user).length} user${scopes.filter((scope) => scope.user).length === 1 ? '' : 's'} with their own notes`],
+      confirmLabel: 'Delete all notes',
+      run: (password) => api(`${base}/memory`, { method: 'DELETE', confirm: password }),
+    });
+    if (ok) {
+      toast('All notes deleted', 'success');
+      load();
+    }
+  });
+
+  $('#memClearHistory').addEventListener('click', async () => {
+    const ok = await dangerConfirm({
+      title: `Clear chat history of "${key.name}"?`,
+      message: 'Remembered conversations are forgotten, so the next requests start fresh chats. Notes are kept.',
+      confirmLabel: 'Clear history',
+      run: async (password) => {
+        const result = await api(`${base}/history`, { method: 'DELETE', confirm: password });
+        toast(`Chat history cleared (${result.removed})`, 'success');
       },
-      onClose() {
-        refresh();
-      },
-    },
-  );
+    });
+    if (!ok) return;
+  });
 }
 
 function renderKeys() {
@@ -3236,139 +3668,6 @@ function comboSlugClient(name) {
   return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 }
 
-function setupCombosEditor() {
-  state.comboDraft = JSON.parse(JSON.stringify(state.data.settings.combos || []));
-  renderComboList();
-  $('#comboNew').addEventListener('click', () => {
-    const n = state.comboDraft.length + 1;
-    state.comboDraft.push({ id: '', name: `Combo ${n}`, models: [], fallback: true });
-    renderComboList();
-    const inputs = document.querySelectorAll('.combo-name');
-    inputs[inputs.length - 1]?.focus();
-  });
-  $('#comboList').addEventListener('input', (event) => {
-    const box = event.target.closest('[data-combo]');
-    if (!box) return;
-    const combo = state.comboDraft[Number(box.dataset.combo)];
-    if (event.target.classList.contains('combo-name')) {
-      combo.name = event.target.value;
-      const idLine = box.querySelector('.combo-id code');
-      if (idLine) idLine.textContent = `combo/${comboSlugClient(combo.name) || '…'}`;
-    }
-    if (event.target.classList.contains('combo-fb')) combo.fallback = event.target.checked;
-  });
-  $('#comboList').addEventListener('change', (event) => {
-    const box = event.target.closest('[data-combo]');
-    if (box && event.target.classList.contains('combo-fb')) {
-      state.comboDraft[Number(box.dataset.combo)].fallback = event.target.checked;
-    }
-  });
-  $('#comboList').addEventListener('click', (event) => {
-    const button = event.target.closest('button');
-    const box = event.target.closest('[data-combo]');
-    if (!button || !box) return;
-    const combo = state.comboDraft[Number(box.dataset.combo)];
-    const i = Number(button.dataset.i);
-    if (button.dataset.op === 'del-combo') {
-      state.comboDraft.splice(Number(box.dataset.combo), 1);
-    } else if (button.dataset.op === 'add') {
-      const select = box.querySelector('.combo-add select');
-      if (select?.value && !combo.models.includes(select.value) && combo.models.length < 8) combo.models.push(select.value);
-    } else if (button.dataset.op === 'up' && i > 0) {
-      [combo.models[i - 1], combo.models[i]] = [combo.models[i], combo.models[i - 1]];
-    } else if (button.dataset.op === 'down' && i < combo.models.length - 1) {
-      [combo.models[i + 1], combo.models[i]] = [combo.models[i], combo.models[i + 1]];
-    } else if (button.dataset.op === 'remove') {
-      combo.models.splice(i, 1);
-    } else {
-      return;
-    }
-    renderComboList();
-  });
-  $('#comboSave').addEventListener('click', saveCombos);
-}
-
-function renderComboList() {
-  const host = $('#comboList');
-  if (!host) return;
-  const models = catalogModels();
-  if (!state.comboDraft.length) {
-    host.innerHTML = '<div class="small-empty">No combos yet. Example: <strong>Coding</strong> = DeepSeek Expert → Sonnet 5.5 → DeepSeek Chat. Click <strong>+ New combo</strong>.</div>';
-    return;
-  }
-  host.innerHTML = state.comboDraft
-    .map((combo, index) => {
-      const free = models.filter((model) => !combo.models.includes(model.id));
-      const steps = combo.models.length
-        ? combo.models
-            .map((id, i) => {
-              const model = models.find((m) => m.id === id || m.web === id);
-              return `<li class="combo-step">
-                <span class="combo-num">${i + 1}</span>
-                <span class="combo-model"><strong>${esc(model?.name || id)}</strong><small>${esc(modelProviderLabel(id))}${modelLooksVision(id) ? ' · reads images' : ''}${model ? '' : ' · not on any account'}</small></span>
-                <span class="combo-tools">
-                  <button type="button" class="combo-btn" data-op="up" data-i="${i}" aria-label="Move up" ${i === 0 ? 'disabled' : ''}>↑</button>
-                  <button type="button" class="combo-btn" data-op="down" data-i="${i}" aria-label="Move down" ${i === combo.models.length - 1 ? 'disabled' : ''}>↓</button>
-                  <button type="button" class="combo-btn danger" data-op="remove" data-i="${i}" aria-label="Remove">×</button>
-                </span>
-              </li>`;
-            })
-            .join('')
-        : '<li class="combo-empty">Add at least one model.</li>';
-      return `<div class="combo" data-combo="${index}">
-        <div class="combo-head">
-          <input class="combo-name" value="${esc(combo.name)}" maxlength="40" aria-label="Combo name" placeholder="Combo name">
-          <button type="button" class="btn tiny ghost combo-del" data-op="del-combo">Delete</button>
-        </div>
-        <ol class="combo-steps">${steps}</ol>
-        <div class="combo-add">
-          <select aria-label="Model to add">${free.map((m) => `<option value="${esc(m.id)}">${esc(m.name || m.id)} · ${esc(modelProviderLabel(m.id))}</option>`).join('')}</select>
-          <button type="button" class="btn tiny ghost" data-op="add" ${free.length && combo.models.length < 8 ? '' : 'disabled'}>Add</button>
-        </div>
-        <label class="checkline combo-fb-line"><input type="checkbox" class="combo-fb" ${combo.fallback !== false ? 'checked' : ''}> When all of these fail, continue with smart fallback</label>
-        <div class="combo-id">Model id: <code>combo/${esc(comboSlugClient(combo.name) || '…')}</code></div>
-      </div>`;
-    })
-    .join('');
-}
-
-async function saveCombos() {
-  const button = $('#comboSave');
-  const errorBox = $('#comboError');
-  errorBox.classList.add('hidden');
-  const combos = state.comboDraft.map((combo) => ({ ...combo, id: comboSlugClient(combo.name) }));
-  const bad = combos.find((combo) => !combo.name.trim() || !combo.models.length);
-  if (bad) {
-    errorBox.textContent = 'Every combo needs a name and at least one model.';
-    errorBox.classList.remove('hidden');
-    return;
-  }
-  const ids = combos.map((combo) => combo.id);
-  if (new Set(ids).size !== ids.length) {
-    errorBox.textContent = 'Two combos have the same name.';
-    errorBox.classList.remove('hidden');
-    return;
-  }
-  button.disabled = true;
-  try {
-    const result = await api('/api/settings', { method: 'PUT', body: { combos } });
-    state.data.settings = result.settings;
-    state.comboDraft = JSON.parse(JSON.stringify(result.settings.combos || []));
-    renderComboList();
-    toast('Combos saved', 'success');
-    const saved = $('#comboSaved');
-    if (saved) {
-      saved.textContent = 'Saved just now';
-      setTimeout(() => { if (saved) saved.textContent = ''; }, 3000);
-    }
-  } catch (error) {
-    errorBox.textContent = error.message;
-    errorBox.classList.remove('hidden');
-  } finally {
-    button.disabled = false;
-  }
-}
-
 function renderSettings() {
   const data = state.data;
   const settings = data.settings;
@@ -3424,10 +3723,7 @@ function renderSettings() {
           <input type="checkbox" name="deleteConversations" ${settings.deleteConversations ? 'checked' : ''}>
           Delete conversations after each reply when reuse is off
         </label>
-        <label class="checkline">
-          <input type="checkbox" name="smartFallback" ${settings.smartFallback !== false ? 'checked' : ''}>
-          Smart fallback — if a model fails on every account, try the closest other model (same AI first, then other AIs). Images always go to a model that can see them.
-        </label>
+
         <div class="form-error hidden" id="settingsError"></div>
         <div class="card-actions">
           <button class="btn primary" type="submit">Save settings</button>
@@ -3485,23 +3781,13 @@ function renderSettings() {
         </div>
       </div>
     </div>
-    <div class="card settings-card combos-card" id="combosCard">
-      <div class="card-head">
-        <div>
-          <h3>Combos</h3>
-          <p>A combo is a named list of models tried in order. Each model is tried on every account that has it before the next one. Pick a combo like any model (Playground, or <code>combo/name</code> in the API).</p>
-        </div>
-        <button class="btn tiny ghost" type="button" id="comboNew">+ New combo</button>
-      </div>
-      <div id="comboList" class="combo-list"></div>
-      <div class="form-error hidden" id="comboError"></div>
-      <div class="card-actions">
-        <button class="btn primary" type="button" id="comboSave">Save combos</button>
-        <span class="muted small" id="comboSaved"></span>
+    <div class="card settings-card moved-card">
+      <div class="moved-row">
+        <div><h3>Combos & smart fallback</h3><p>Model combos, fallback order and image routing now have their own page.</p></div>
+        <button class="btn ghost" type="button" data-nav="combos">Open Combos →</button>
       </div>
     </div>
   `;
-  setupCombosEditor();
 
   const form = $('#settingsForm');
   form.addEventListener('submit', async (event) => {
@@ -3524,7 +3810,6 @@ function renderSettings() {
           requestTimeoutSeconds: Number(formData.get('requestTimeoutSeconds')),
           reuseConversations: formData.get('reuseConversations') === 'on',
           deleteConversations: formData.get('deleteConversations') === 'on',
-          smartFallback: formData.get('smartFallback') === 'on',
         },
       });
       state.data.settings = result.settings;
@@ -3671,11 +3956,16 @@ function renderSecurity() {
   $$('#view [data-action="unblock-ip"]')?.forEach((btn) => {
     btn.addEventListener('click', async () => {
       const ip = btn.dataset.ip;
-      try {
-        await api('/api/security/unblock', { method: 'POST', body: { ip } });
+      const ok = await dangerConfirm({
+        title: `Unblock ${ip}?`,
+        message: 'This address can reach the router again, including the login page.',
+        confirmLabel: 'Unblock',
+        run: (password) => api('/api/security/unblock', { method: 'POST', body: { ip }, confirm: password }),
+      });
+      if (ok) {
         toast('Address unblocked', 'success');
         await loadSecurityData();
-      } catch (error) { toast(error.message, 'error'); }
+      }
     });
   });
 
@@ -3756,10 +4046,17 @@ async function handleAction(action, button) {
       renderChatMessages();
       return;
     case 'clear-logs': {
-      if (!window.confirm('Clear all request logs?')) return;
-      await api('/api/logs', { method: 'DELETE' });
-      toast('Logs cleared', 'success');
-      await refresh();
+      const ok = await dangerConfirm({
+        title: 'Clear all request logs?',
+        message: 'The request history shown on Logs and Overview is deleted.',
+        details: [`${fmtNum(state.data.logs?.length || 0)} log entries`],
+        confirmLabel: 'Clear logs',
+        run: (password) => api('/api/logs', { method: 'DELETE', confirm: password }),
+      });
+      if (ok) {
+        toast('Logs cleared', 'success');
+        await refresh();
+      }
       return;
     }
     case 'logout': {
@@ -3825,34 +4122,38 @@ async function handleAction(action, button) {
       const id = button.dataset.id;
       const account = state.data.accounts.find((item) => item.id === id);
       if (!account) return;
-      if (!window.confirm(`Remove "${account.name}" from the pool?`)) return;
-      try {
-        await api(`/api/accounts/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const ok = await dangerConfirm({
+        title: `Remove ${account.name}?`,
+        message: 'This account is disconnected from the router and its saved session is deleted. You would need to sign in again to add it back.',
+        details: [`${providerName(account.provider)} account`, account.email ? `Login: ${account.email}` : null].filter(Boolean),
+        confirmLabel: 'Remove account',
+        run: (password) => api(`/api/accounts/${encodeURIComponent(id)}`, { method: 'DELETE', confirm: password }),
+      });
+      if (ok) {
         toast('Account removed', 'success');
         await refresh();
-      } catch (error) {
-        toast(error.message, 'error');
       }
       return;
     }
     case 'key-memory': {
-      const key = state.data.keys.find((item) => item.id === button.dataset.id);
-      if (key) openKeyMemory(key);
+      state.memoryKey = button.dataset.id;
+      navigate('memory');
       return;
     }
     case 'delete-key': {
       const id = button.dataset.id;
       const key = state.data.keys.find((item) => item.id === id);
       if (!key) return;
-      if (!window.confirm(`Revoke API key "${key.name}"? Clients using it will stop working.`)) {
-        return;
-      }
-      try {
-        await api(`/api/keys/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const ok = await dangerConfirm({
+        title: `Revoke API key "${key.name}"?`,
+        message: 'Apps using this key stop working immediately. Its saved memory and chat history are deleted too.',
+        details: [`Key ${key.prefix}`, `${fmtNum(key.requests || 0)} requests so far`, key.memoryCount ? `${key.memoryCount} memory notes` : null].filter(Boolean),
+        confirmLabel: 'Revoke key',
+        run: (password) => api(`/api/keys/${encodeURIComponent(id)}`, { method: 'DELETE', confirm: password }),
+      });
+      if (ok) {
         toast('API key revoked', 'success');
         await refresh();
-      } catch (error) {
-        toast(error.message, 'error');
       }
       return;
     }
