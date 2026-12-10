@@ -91,3 +91,32 @@ test('parses DeepSeek native tool tokens and never streams them', () => {
   assert.equal(end.calls[0].name, 'Read');
   assert.deepEqual(end.calls[0].arguments, { file_path: 'a.js' });
 });
+
+test('infers the tool when DeepSeek drops <invoke name>, and parses loose JSON values', () => {
+  const k = new Set(['edit_file', 'read_file']);
+  k.specs = [
+    { name: 'edit_file', schema: { type: 'object', properties: { path: { type: 'string' }, edits: { type: 'array' } }, required: ['path', 'edits'] } },
+    { name: 'read_file', schema: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } },
+  ];
+  const raw = 'Now the tabs.\n<｜DSML｜function_calls>\n<｜DSML｜parameter name="path" string="true">index.html</｜DSML｜parameter>\n<｜DSML｜parameter name="edits" string="false">[{"newText": ".a{x:1}\n.b{y:2}", "oldText": "/* @@CSS */"}]</｜DSML｜parameter>\n</｜DSML｜function_calls>';
+  const out = parseToolCalls(raw, k);
+  assert.equal(out.calls[0].name, 'edit_file');
+  assert.equal(out.calls[0].arguments.path, 'index.html');
+  assert.deepEqual(out.calls[0].arguments.edits, [{ newText: '.a{x:1}\n.b{y:2}', oldText: '/* @@CSS */' }]);
+});
+
+test('unreadable tool markup is flagged broken and never returned as raw markup', () => {
+  const k = new Set(['read_file']);
+  k.specs = [{ name: 'read_file', schema: { type: 'object', properties: { path: { type: 'string' } } } }];
+  const raw = 'Doing it.\n<｜DSML｜function_calls>\n<｜DSML｜parameter name="zzz" string="true">1</｜DSML｜parameter>';
+  const out = parseToolCalls(raw, k);
+  assert.equal(out.broken, true);
+  assert.equal(out.head, 'Doing it.');
+  assert.ok(!/DSML|parameter/.test(out.text));
+  const stream = new ToolCallStream(k);
+  let text = '';
+  for (let i = 0; i < raw.length; i += 4) text += stream.push(raw.slice(i, i + 4));
+  const end = stream.end();
+  assert.equal(end.broken, true);
+  assert.ok(!/DSML|parameter/.test(text + end.text));
+});
