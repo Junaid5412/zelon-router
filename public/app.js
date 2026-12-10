@@ -988,7 +988,7 @@ function logsTable(logs, emptyText = 'No requests yet.') {
               <td data-label="Account">${isAdmin ? `<span class="mono small">${esc(log.action || '—')}</span>` : esc(log.account || '—')}</td>
               <td data-label="Model" class="mono small">${isAdmin
                 ? `<span class="muted">audit</span>`
-                : `${esc(log.model || '—')}${log.effort ? `<span class="muted"> · ${esc(log.effort)}</span>` : ''}${log.reused ? '<span class="muted"> · cached</span>' : ''}${log.route ? `<span class="muted route-note"> · ${esc(routeLabel(log.route))}</span>` : ''}`}</td>
+                : `${esc(log.model || '—')}${log.effort ? `<span class="muted"> · ${esc(log.effort)}</span>` : ''}${log.reused ? '<span class="muted"> · cached</span>' : (log.miss && log.miss !== 'off' ? `<span class="muted" title="Why this request started a new upstream chat"> · new chat (${esc(missLabel(log.miss))})</span>` : '')}${log.route ? `<span class="muted route-note"> · ${esc(routeLabel(log.route))}</span>` : ''}`}</td>
               <td data-label="Tokens" class="mono small token-cell">${isAdmin
                 ? '<span class="muted">—</span>'
                 : `↑ ${fmtNum(log.inputTokens || 0)} · ↓ ${fmtNum(log.outputTokens || 0)}${log.savedTokens ? ` · ♻ ${fmtNum(log.savedTokens)} saved${log.compacted ? ' (compacted)' : ''}` : ''}${log.cachedTokens ? ` · ⚡ ${fmtNum(log.cachedTokens)}` : ''}`}</td>
@@ -3101,6 +3101,17 @@ const CHAT_ICON = {
   trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
   user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
 };
+
+function missLabel(code) {
+  return ({
+    new: 'first message',
+    expired: 'old chat expired',
+    system_changed: 'system prompt changed',
+    history_changed: 'history edited',
+    reply_changed: 'reply edited by client',
+    retry_fresh: 'reuse failed, retried',
+  })[code] || code;
+}
 
 function routeLabel(route) {
   if (!route) return '';
