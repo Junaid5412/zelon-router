@@ -21,6 +21,28 @@ const providerLabel = provider === 'deepseek' ? 'DeepSeek' : 'Claude';
 // When opened as the compact VPS popup window, render a small centered card.
 const compact = new URLSearchParams(location.search).get('compact') === '1';
 if (compact) document.getElementById('remotePage')?.classList.add('compact');
+const phone = window.matchMedia('(max-width: 700px)').matches;
+const titleEl = document.getElementById('remoteTitle');
+if (titleEl) titleEl.textContent = `Sign in to ${providerLabel}`;
+document.title = `${providerLabel} browser login · Zelon Router`;
+const frameImg = document.getElementById('frame');
+if (frameImg) frameImg.alt = `Live ${providerLabel} login window`;
+if (phone) {
+  const hintEl = document.getElementById('remoteHint');
+  if (hintEl) hintEl.textContent = 'Tap a field on the screen, type in the box below, then Send.';
+}
+
+// Ask the router for a page the size of this screen so the site shows its
+// phone layout and the stream stays readable.
+function requestedViewport() {
+  const stage = document.getElementById('stage');
+  const width = Math.round((stage?.clientWidth || window.innerWidth) - 0);
+  if (phone) {
+    const height = Math.round(Math.max(520, Math.min(900, window.innerHeight - 250)));
+    return { width: Math.max(320, Math.min(width, 480)), height, mobile: true };
+  }
+  return null;
+}
 const badge = $('#statusBadge');
 const badgeText = $('#statusText');
 const overlay = $('#overlay');
@@ -113,7 +135,7 @@ async function startLogin() {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name, provider }),
+      body: JSON.stringify({ name, provider, viewport: requestedViewport() }),
     });
     const payload = await response.json().catch(() => null);
 
@@ -136,7 +158,7 @@ async function startLogin() {
     pollStatus();
     state.statusTimer = setInterval(pollStatus, 1400);
     fetchFrame();
-    state.frameTimer = setInterval(fetchFrame, 800);
+    state.frameTimer = setInterval(fetchFrame, 650);
   } catch (error) {
     state.finished = true;
     stopTimers();
@@ -241,7 +263,7 @@ async function postInput(input) {
   if (!state.loginId || state.finished) return;
 
   try {
-    await fetch(
+    const response = await fetch(
       `/api/login/browser/${encodeURIComponent(state.loginId)}/input`,
       {
         method: 'POST',
@@ -250,9 +272,23 @@ async function postInput(input) {
         body: JSON.stringify(input),
       },
     );
+    setTimeout(fetchFrame, 220);
+    return await response.json().catch(() => null);
   } catch {
     // Input is best-effort; the next frame shows the result.
+    return null;
   }
+}
+
+function showTapDot(event) {
+  const stage = document.getElementById('stage');
+  const box = stage.getBoundingClientRect();
+  const dot = document.createElement('span');
+  dot.className = 'tap-dot';
+  dot.style.left = `${event.clientX - box.left}px`;
+  dot.style.top = `${event.clientY - box.top}px`;
+  stage.appendChild(dot);
+  setTimeout(() => dot.remove(), 520);
 }
 
 function imagePoint(event) {
@@ -260,8 +296,8 @@ function imagePoint(event) {
   // The sign-in image is sized to hug its content (no letterbox), so the
   // rendered box == the visible screen. Map the click through the box onto
   // the remote coordinate space, which is the screenshot's own pixels.
-  const targetW = frame.naturalWidth || state.frameWidth || rect.width;
-  const targetH = frame.naturalHeight || state.frameHeight || rect.height;
+  const targetW = state.frameWidth || frame.naturalWidth || rect.width;
+  const targetH = state.frameHeight || frame.naturalHeight || rect.height;
   if (!targetW || !targetH) return { x: 0, y: 0 };
   return {
     x: Math.max(0, Math.round(((event.clientX - rect.left) / rect.width) * targetW)),
@@ -273,8 +309,101 @@ frame.addEventListener('click', (event) => {
   const point = imagePoint(event);
   state.lastX = point.x;
   state.lastY = point.y;
+  showTapDot(event);
   frame.focus();
   postInput({ type: 'click', x: point.x, y: point.y });
+});
+
+// ---- Touch: tap = tap on the page, swipe = scroll the page ----
+const touch = { active: false, startX: 0, startY: 0, lastY: 0, moved: false, pending: 0, timer: null };
+
+function flushScroll() {
+  touch.timer = null;
+  if (!touch.pending) return;
+  const deltaY = touch.pending;
+  touch.pending = 0;
+  postInput({ type: 'scroll', x: state.lastX || 10, y: state.lastY || 10, deltaY });
+}
+
+frame.addEventListener('touchstart', (event) => {
+  if (event.touches.length !== 1) return;
+  const t = event.touches[0];
+  touch.active = true;
+  touch.moved = false;
+  touch.startX = t.clientX;
+  touch.startY = t.clientY;
+  touch.lastY = t.clientY;
+}, { passive: true });
+
+frame.addEventListener('touchmove', (event) => {
+  if (!touch.active || event.touches.length !== 1) return;
+  const t = event.touches[0];
+  if (!touch.moved && Math.hypot(t.clientX - touch.startX, t.clientY - touch.startY) > 10) touch.moved = true;
+  if (!touch.moved) return;
+  event.preventDefault();
+  const rect = frame.getBoundingClientRect();
+  const ratio = (state.frameHeight || rect.height) / rect.height;
+  touch.pending += (touch.lastY - t.clientY) * ratio * 1.6;
+  touch.lastY = t.clientY;
+  if (!touch.timer) touch.timer = setTimeout(flushScroll, 90);
+}, { passive: false });
+
+frame.addEventListener('touchend', async (event) => {
+  if (!touch.active) return;
+  touch.active = false;
+  event.preventDefault(); // no synthetic mouse click afterwards
+  if (touch.moved) return;
+  const t = event.changedTouches[0];
+  const point = imagePoint(t);
+  state.lastX = point.x;
+  state.lastY = point.y;
+  showTapDot(t);
+  const result = await postInput({ type: phone ? 'tap' : 'click', x: point.x, y: point.y });
+  if (result?.editable) {
+    typeInput.focus({ preventScroll: true });
+  }
+}, { passive: false });
+
+// ---- Typing bar (works with phone keyboards) ----
+const typeForm = document.getElementById('typeForm');
+const typeInput = document.getElementById('typeInput');
+const typeEye = document.getElementById('typeEye');
+
+typeForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const text = typeInput.value;
+  if (!text) {
+    await postInput({ type: 'key', key: 'Enter' });
+    return;
+  }
+  typeInput.value = '';
+  await postInput({ type: 'text', text });
+});
+
+typeEye.addEventListener('click', () => {
+  const hidden = typeInput.type === 'password';
+  typeInput.type = hidden ? 'text' : 'password';
+  typeEye.classList.toggle('off', !hidden);
+  typeEye.setAttribute('aria-label', hidden ? 'Hide text' : 'Show text');
+  typeInput.focus({ preventScroll: true });
+});
+
+document.querySelectorAll('.type-key').forEach((button) => {
+  // Keep the phone keyboard open while pressing the helper keys.
+  button.addEventListener('mousedown', (event) => event.preventDefault());
+  button.addEventListener('click', async () => {
+    if (button.hasAttribute('data-clear')) {
+      await postInput({ type: 'clear' });
+      return;
+    }
+    const key = button.dataset.key;
+    if (key === 'Enter' && typeInput.value) {
+      const text = typeInput.value;
+      typeInput.value = '';
+      await postInput({ type: 'text', text });
+    }
+    await postInput({ type: 'key', key });
+  });
 });
 
 frame.addEventListener('keydown', (event) => {
