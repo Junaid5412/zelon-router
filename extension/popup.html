@@ -70,12 +70,13 @@
   <div class="status" id="status">Checking settings…</div>
 
   <button type="button" id="openClaude">Open account login</button>
-  <button type="button" class="primary" id="capture" disabled>Send current session</button>
+  <button type="button" class="primary" id="switch" disabled title="Save this account to the router, then clear this site's sign-in from this browser (without logging out) so you can sign in with the next account">Send &amp; switch account</button>
+  <button type="button" id="capture" disabled>Send current session</button>
   <a class="linkbtn" id="dashboard" target="_blank" rel="noopener noreferrer" hidden>Open dashboard</a>
   <button type="button" class="linkbtn" id="settings">Extension settings</button>
 
   <div class="foot">
-    For multiple accounts, use a separate Chrome profile for each one. Normal tabs in the same profile share an account sign-in.
+    Adding several accounts? Use <b>Send &amp; switch account</b>: it saves this account, then clears the site's sign-in in this browser and opens the login page. Never press the site's <b>Log out</b> after sending — that ends the session for the router too.
   </div>
 
   <script src="popup.js"></script>

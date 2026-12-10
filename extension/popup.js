@@ -2,6 +2,33 @@ const $ = (selector) => document.querySelector(selector);
 
 const statusBox = $('#status');
 const captureButton = $('#capture');
+const switchButton = $('#switch');
+let busy = false;
+
+// Where each provider keeps its sign-in in this browser. "Send & switch"
+// clears only these — it never presses the site's Log out (that would end the
+// session on the server, and the router's copy with it).
+const SITE_ORIGINS = {
+  claude: ['https://claude.ai'],
+  deepseek: ['https://chat.deepseek.com'],
+  zai: ['https://chat.z.ai'],
+  qwen: ['https://chat.qwen.ai'],
+  chatgpt: ['https://chatgpt.com', 'https://auth.openai.com'],
+};
+const COOKIE_DOMAINS = {
+  claude: ['claude.ai'],
+  deepseek: ['deepseek.com'],
+  zai: ['z.ai'],
+  qwen: ['qwen.ai'],
+  chatgpt: ['chatgpt.com', 'openai.com'],
+};
+const LOGIN_URLS = {
+  claude: 'https://claude.ai/login',
+  deepseek: 'https://chat.deepseek.com/sign_in',
+  zai: 'https://chat.z.ai/',
+  qwen: 'https://chat.qwen.ai/',
+  chatgpt: 'https://chatgpt.com/',
+};
 const dashboardLink = $('#dashboard');
 const openButton = $('#openClaude');
 
@@ -84,9 +111,46 @@ async function readDeepSeekToken(tabId) {
   return injection?.result || '';
 }
 
-async function captureSession() {
-  if (captureButton.disabled || captureButton.hidden) return;
-  captureButton.disabled = true;
+// Forget this site's sign-in in this browser only (no server logout), then
+// open the login page for the next account.
+async function switchAccount(tab, provider) {
+  await chrome.scripting
+    .executeScript({
+      target: { tabId: tab.id },
+      func: () => {
+        try { localStorage.clear(); } catch { /* ignore */ }
+        try { sessionStorage.clear(); } catch { /* ignore */ }
+      },
+    })
+    .catch(() => {});
+  const origins = SITE_ORIGINS[provider] || [];
+  if (origins.length) {
+    await chrome.browsingData.remove(
+      { origins },
+      { cookies: true, localStorage: true, indexedDB: true, cacheStorage: true, serviceWorkers: true, fileSystems: true },
+    );
+  }
+  for (const domain of COOKIE_DOMAINS[provider] || []) {
+    const cookies = await chrome.cookies.getAll({ domain }).catch(() => []);
+    for (const cookie of cookies) {
+      const host = String(cookie.domain || '').replace(/^\./, '');
+      await chrome.cookies
+        .remove({ url: `https://${host}${cookie.path || '/'}`, name: cookie.name, storeId: cookie.storeId })
+        .catch(() => {});
+    }
+  }
+  await chrome.tabs.update(tab.id, { url: LOGIN_URLS[provider] || tab.url });
+}
+
+function setBusy(value) {
+  busy = value;
+  captureButton.disabled = value;
+  if (switchButton) switchButton.disabled = value;
+}
+
+async function captureSession(switchAfter = false) {
+  if (busy || captureButton.hidden) return;
+  setBusy(true);
 
   try {
     const { tab, provider } = await requireActiveAccountTab();
@@ -143,17 +207,33 @@ async function captureSession() {
     }
 
     const account = payload.account;
-    setStatus(
-      `Connected: ${account?.name || `${providerName(provider)} account`}. You can close this popup.`,
-      'ok',
-    );
-    captureButton.hidden = true;
+    const label = account?.name || `${providerName(provider)} account`;
     dashboardLink.href = routerUrl + '/';
     dashboardLink.hidden = false;
+    if (switchAfter) {
+      // Only reached after the router saved the account.
+      setStatus(`Saved ${label}. Clearing this browser's ${providerName(provider)} sign-in (no logout)…`);
+      try {
+        await switchAccount(tab, provider);
+        setStatus(
+          `Saved ${label} and cleared this browser's ${providerName(provider)} sign-in without logging out. Sign in with the next account, then click Send & switch again.`,
+          'ok',
+        );
+      } catch (error) {
+        setStatus(
+          `Saved ${label}, but clearing the sign-in failed: ${error.message}. Do NOT press Log out — clear the site data instead.`,
+          'err',
+        );
+      }
+      return;
+    }
+    setStatus(`Connected: ${label}. You can close this popup.`, 'ok');
+    captureButton.hidden = true;
+    if (switchButton) switchButton.hidden = true;
   } catch (error) {
     setStatus(error.message || 'Could not send the session.', 'err');
   } finally {
-    captureButton.disabled = false;
+    setBusy(false);
   }
 }
 
@@ -167,7 +247,8 @@ openButton.addEventListener('click', async () => {
   setStatus(`${providerName(provider)} login opened in a new tab. Sign in, then click Send current session.`);
 });
 
-captureButton.addEventListener('click', captureSession);
+captureButton.addEventListener('click', () => captureSession(false));
+switchButton?.addEventListener('click', () => captureSession(true));
 
 $('#settings').addEventListener('click', () => chrome.runtime.openOptionsPage());
 
@@ -181,6 +262,7 @@ async function initialize() {
   } else {
     setStatus(`Check the ${providerName(provider)} account shown in this tab before sharing with ${routerUrl}.`);
     captureButton.disabled = false;
+    if (switchButton) switchButton.disabled = false;
   }
 }
 

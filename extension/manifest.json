@@ -1,11 +1,22 @@
 {
   "manifest_version": 3,
   "name": "Zelon Router Capture",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Send a logged-in Claude or DeepSeek session to your Zelon Router.",
-  "permissions": ["cookies", "storage", "scripting"],
-  "host_permissions": ["https://claude.ai/*", "https://chat.deepseek.com/*"],
-  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "permissions": [
+    "cookies",
+    "storage",
+    "scripting",
+    "browsingData"
+  ],
+  "host_permissions": [
+    "https://claude.ai/*",
+    "https://chat.deepseek.com/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
   "action": {
     "default_title": "Send session to Zelon Router",
     "default_popup": "popup.html"
