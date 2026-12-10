@@ -936,7 +936,10 @@ function accountTokensHTML(account) {
   const input = Number(account.stats?.inputTokens) || 0;
   const output = Number(account.stats?.outputTokens) || 0;
   const cached = Number(account.stats?.cachedTokens) || 0;
+  const saved = Number(account.stats?.savedTokens) || 0;
   const cache = cacheSummary(account.cache);
+  // "Cached" only means something when the AI reports cache numbers itself.
+  const reportsCache = cached > 0 || Number(account.cacheReports) > 0;
 
   return `
     <div class="token-account">
@@ -947,7 +950,8 @@ function accountTokensHTML(account) {
       <div class="token-metrics">
         <div><span>Input</span><strong>↑ ${fmtNum(input)}</strong></div>
         <div><span>Output</span><strong>↓ ${fmtNum(output)}</strong></div>
-        <div><span>Cached</span><strong>${fmtNum(cached)}</strong></div>
+        <div title="Tokens the router did not resend because it continued the same chat (only the new message was sent)."><span>Saved</span><strong class="tok-saved">♻ ${fmtNum(saved)}</strong></div>
+        <div title="${reportsCache ? 'Tokens the AI read from its own prompt cache.' : 'This AI has not reported cache numbers.'}"><span>Cached</span><strong>${reportsCache ? `⚡ ${fmtNum(cached)}` : '<span class="tok-na">n/a</span>'}</strong></div>
       </div>
       ${cache ? `<div class="usage-cache">${esc(cache)}</div>` : ''}
     </div>`;
@@ -987,7 +991,7 @@ function logsTable(logs, emptyText = 'No requests yet.') {
                 : `${esc(log.model || '—')}${log.effort ? `<span class="muted"> · ${esc(log.effort)}</span>` : ''}${log.reused ? '<span class="muted"> · cached</span>' : ''}${log.route ? `<span class="muted route-note"> · ${esc(routeLabel(log.route))}</span>` : ''}`}</td>
               <td data-label="Tokens" class="mono small token-cell">${isAdmin
                 ? '<span class="muted">—</span>'
-                : `↑ ${fmtNum(log.inputTokens || 0)} · ↓ ${fmtNum(log.outputTokens || 0)}${log.cachedTokens ? ` · ⚡ ${fmtNum(log.cachedTokens)}` : ''}`}</td>
+                : `↑ ${fmtNum(log.inputTokens || 0)} · ↓ ${fmtNum(log.outputTokens || 0)}${log.savedTokens ? ` · ♻ ${fmtNum(log.savedTokens)} saved` : ''}${log.cachedTokens ? ` · ⚡ ${fmtNum(log.cachedTokens)}` : ''}`}</td>
               <td data-label="Latency" class="mono muted">${isAdmin ? '—' : esc(fmtLatency(log.ms))}</td>
               <td data-label="Status"><span class="badge ${isAdmin ? 'ok' : (log.ok ? 'ok' : 'err')}"><i></i>${isAdmin ? 'Admin' : (log.ok ? 'OK' : 'Error')}</span></td>
               <td data-label="Detail" class="detail-cell" title="${esc(isAdmin ? log.detail : (log.message || ''))}">${esc(isAdmin ? (log.detail || log.action || '') : (log.message || ''))}</td>
@@ -1146,7 +1150,7 @@ function renderOverview() {
       <div class="card-head">
         <div>
           <h3>Token usage</h3>
-          <p>Estimated input, output, and cached tokens per account.</p>
+          <p>Estimated input and output, tokens saved by continuing chats (♻), and cache reads when the AI reports them (⚡).</p>
         </div>
         <span class="pill subtle">estimated</span>
       </div>
@@ -1344,7 +1348,7 @@ function renderAccounts() {
       <div class="card-head">
         <div>
           <h3>Token usage</h3>
-          <p>Estimated input, output, and cached tokens across successful and failed attempts.</p>
+          <p>Estimated input and output, tokens saved by continuing chats (♻), and cache reads when the AI reports them (⚡).</p>
         </div>
         <span class="pill subtle">estimated</span>
       </div>

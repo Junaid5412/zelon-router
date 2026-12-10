@@ -5837,3 +5837,13 @@ body.on-playground { overflow: hidden; }
 @media (max-width: 700px) { .pg-v2 .msg.assistant .msg-avatar { display: none !important; } }
 .pg-v2 .pg-suggest { flex-direction: row !important; }
 .pg-v2 .pg-suggest .pg-suggest-text { align-items: flex-start !important; text-align: left !important; }
+
+/* Token cards: input / output / saved by reuse / AI cache */
+.token-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; gap: 6px !important; }
+.token-metrics > div { padding: 8px 9px !important; min-width: 0; }
+.token-metrics strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tok-saved { color: var(--zc-green, #7cc08e) !important; }
+.tok-na { color: var(--zc-text-3); font-weight: 400; text-transform: none; letter-spacing: 0; font-size: 12px !important; }
+@media (max-width: 420px) { .token-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } }
+.token-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+.token-metrics > div { grid-column: auto !important; }
