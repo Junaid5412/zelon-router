@@ -9,6 +9,7 @@ import {
 } from './lib/browser-login.js';
 import { addBlockedIp, flush, getBlockedIps, initStore, paths, removeBlockedIp, state } from './lib/store.js';
 import { publicModelList } from './lib/models.js';
+import { handleMemoryApi } from './lib/memory.js';
 import { VERSION, RouterError } from './lib/util.js';
 import {
   ADMIN_COOKIE,
@@ -244,6 +245,17 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/v1/chat/completions' && method === 'POST') {
       return await handleChatCompletions(req, res);
+    }
+
+    // Per-key memory and history (each key only ever sees its own).
+    if (pathname === '/v1/memory' || pathname.startsWith('/v1/memory/') || pathname === '/v1/history') {
+      const keyAuth = checkApiKey(req);
+      if (!keyAuth.ok) {
+        return sendJson(res, keyAuth.status || 401, {
+          error: { message: keyAuth.message, type: 'invalid_request_error', code: 'invalid_api_key' },
+        });
+      }
+      return await handleMemoryApi(req, res, url, keyAuth);
     }
 
     if (pathname === '/health' && method === 'GET') {

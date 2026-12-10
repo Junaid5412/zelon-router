@@ -38,6 +38,7 @@ function lineIcon(path) {
   return `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
 }
 const ICON = {
+  memory: lineIcon('M9 4a3 3 0 0 0-3 3v.2A3 3 0 0 0 4 10a3 3 0 0 0 1 5.2V16a3 3 0 0 0 3 3h1m6-15a3 3 0 0 1 3 3v.2A3 3 0 0 1 20 10a3 3 0 0 1-1 5.2V16a3 3 0 0 1-3 3h-1M12 4v15'),
   close: lineIcon('m6 6 12 12M18 6 6 18'),
   upload: lineIcon('M12 16V3m-5 5 5-5 5 5M4 16v4h16v-4'),
   download: lineIcon('M12 3v13m-5-5 5 5 5-5M4 17v3h16v-3'),
@@ -2107,6 +2108,7 @@ function keysTable(keys) {
             <th>Name</th>
             <th>Key</th>
             <th>Requests</th>
+            <th>Memory</th>
             <th>Last used</th>
             <th>Created</th>
             <th class="right">Actions</th>
@@ -2120,10 +2122,12 @@ function keysTable(keys) {
               <td data-label="Name"><strong>${esc(key.name)}</strong></td>
               <td data-label="Key" class="mono small">${esc(key.prefix)}</td>
               <td data-label="Requests" class="mono">${fmtNum(key.requests)}</td>
+              <td data-label="Memory">${key.memory === false ? '<span class="muted">off</span>' : `<span class="mem-pill">${fmtNum(key.memoryCount || 0)} saved</span>`}</td>
               <td data-label="Last used" class="muted">${esc(timeAgo(key.lastUsedAt))}</td>
               <td data-label="Created" class="muted">${esc(timeAgo(key.createdAt))}</td>
               <td data-label="Actions">
                 <div class="actions">
+                  <button class="act-btn" type="button" data-action="key-memory" data-id="${esc(key.id)}" title="Memory and history" aria-label="Memory and history">${ICON.memory}<span>Memory</span></button>
                   <button class="act-btn act-danger" type="button" data-action="delete-key" data-id="${esc(key.id)}" title="Revoke key" aria-label="Revoke key">${ICON.trash}<span>Revoke</span></button>
                 </div>
               </td>
@@ -2133,6 +2137,134 @@ function keysTable(keys) {
         </tbody>
       </table>
     </div>`;
+}
+
+/* ---------- Per-key memory & history ---------- */
+
+function openKeyMemory(key) {
+  const base = `/api/keys/${encodeURIComponent(key.id)}`;
+  openModal(
+    `
+    <div class="modal-head">
+      <div>
+        <h2>Memory · ${esc(key.name)}</h2>
+        <p>Only requests made with this key see these notes and this key's chat history. Notes can be for everyone using the key or for one user.</p>
+      </div>
+      <button class="icon-btn" data-close aria-label="Close">${ICON.close}</button>
+    </div>
+    <div class="mem-body">
+      <label class="mem-toggle">
+        <span><strong>Use saved memory in replies</strong><small>Adds this key's notes (and the caller's user notes) to every request.</small></span>
+        <input type="checkbox" id="memEnabled" role="switch" ${key.memory !== false ? 'checked' : ''}>
+      </label>
+      <form class="mem-add" id="memAdd">
+        <textarea id="memText" rows="2" maxlength="1000" placeholder="Something to remember, e.g. “Reply in Roman Urdu” or “Customer prefers short answers”"></textarea>
+        <div class="mem-add-row">
+          <input id="memUser" placeholder="User id (optional — empty = everyone on this key)" maxlength="128" autocomplete="off">
+          <button class="btn primary" type="submit">Save note</button>
+        </div>
+      </form>
+      <div id="memList" class="mem-list"><div class="small-empty">Loading…</div></div>
+      <details class="mem-help">
+        <summary>Use it from your app</summary>
+        <pre class="mono small">POST /v1/chat/completions
+  "user": "customer-42",          ← keeps each person's history apart
+  "session_id": "chat-1",         ← one conversation (optional)
+  "remember": "Likes short replies"  ← save a note while chatting
+  "memory": false                 ← skip memory for one request
+
+GET    /v1/memory?user=customer-42
+POST   /v1/memory   {"user":"customer-42","content":"..."}
+DELETE /v1/memory/&lt;id&gt;?user=customer-42
+DELETE /v1/history?user=customer-42   ← forget that user's chats</pre>
+      </details>
+    </div>
+    <div class="modal-actions">
+      <button class="btn ghost" type="button" id="memClearHistory">Clear chat history</button>
+      <button class="btn ghost danger-text" type="button" id="memClearAll">Delete all notes</button>
+      <button class="btn ghost" type="button" data-close>Close</button>
+    </div>
+  `,
+    {
+      wide: true,
+      onMount({ root }) {
+        const list = $('#memList', root);
+        async function load() {
+          try {
+            const data = await api(`${base}/memory`);
+            const scopes = data.scopes.filter((scope) => scope.items.length);
+            if (!scopes.length) {
+              list.innerHTML = '<div class="small-empty">No notes yet. Save one above, or send <code>"remember"</code> in a chat request.</div>';
+              return;
+            }
+            scopes.sort((a, b) => (a.user ? 1 : 0) - (b.user ? 1 : 0));
+            list.innerHTML = scopes
+              .map(
+                (scope) => `<div class="mem-group">
+                  <div class="mem-group-head">${scope.user ? `User <code>${esc(scope.user)}</code>` : 'Everyone on this key'} <span class="muted">· ${scope.items.length}</span></div>
+                  ${scope.items
+                    .map(
+                      (item) => `<div class="mem-item"><span>${esc(item.content)}</span><small>${esc(item.source || '')} · ${esc(timeAgo(item.created_at))}</small><button type="button" class="combo-btn danger" data-del-mem="${esc(item.id)}" aria-label="Delete note">×</button></div>`,
+                    )
+                    .join('')}
+                </div>`,
+              )
+              .join('');
+          } catch (error) {
+            list.innerHTML = `<div class="callout warn">${esc(error.message)}</div>`;
+          }
+        }
+        load();
+        $('#memEnabled', root).addEventListener('change', async (event) => {
+          try {
+            await api(`${base}/memory`, { method: 'PATCH', body: { memory: event.target.checked } });
+            key.memory = event.target.checked;
+            toast(event.target.checked ? 'Memory on for this key' : 'Memory off for this key', 'success');
+          } catch (error) {
+            event.target.checked = !event.target.checked;
+            toast(error.message, 'error');
+          }
+        });
+        $('#memAdd', root).addEventListener('submit', async (event) => {
+          event.preventDefault();
+          const content = $('#memText', root).value.trim();
+          if (!content) return;
+          try {
+            await api(`${base}/memory`, { method: 'POST', body: { content, user: $('#memUser', root).value.trim() } });
+            $('#memText', root).value = '';
+            toast('Note saved', 'success');
+            load();
+          } catch (error) {
+            toast(error.message, 'error');
+          }
+        });
+        list.addEventListener('click', async (event) => {
+          const del = event.target.closest('[data-del-mem]');
+          if (!del) return;
+          try {
+            await api(`${base}/memory/${encodeURIComponent(del.dataset.delMem)}`, { method: 'DELETE' });
+            load();
+          } catch (error) {
+            toast(error.message, 'error');
+          }
+        });
+        $('#memClearAll', root).addEventListener('click', async () => {
+          if (!window.confirm(`Delete every saved note for "${key.name}" (all users)? This cannot be undone.`)) return;
+          const result = await api(`${base}/memory`, { method: 'DELETE' });
+          toast(`${result.removed} note${result.removed === 1 ? '' : 's'} deleted`, 'success');
+          load();
+        });
+        $('#memClearHistory', root).addEventListener('click', async () => {
+          if (!window.confirm(`Forget the remembered chat history of "${key.name}"? Next requests start fresh conversations.`)) return;
+          const result = await api(`${base}/history`, { method: 'DELETE' });
+          toast(`Chat history cleared (${result.removed})`, 'success');
+        });
+      },
+      onClose() {
+        refresh();
+      },
+    },
+  );
 }
 
 function renderKeys() {
@@ -3701,6 +3833,11 @@ async function handleAction(action, button) {
       } catch (error) {
         toast(error.message, 'error');
       }
+      return;
+    }
+    case 'key-memory': {
+      const key = state.data.keys.find((item) => item.id === button.dataset.id);
+      if (key) openKeyMemory(key);
       return;
     }
     case 'delete-key': {

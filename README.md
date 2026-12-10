@@ -377,3 +377,31 @@ claude-router/
 ```
 
 No build step. No dependencies to install.
+
+## Memory and history per API key
+
+Every request belongs to a caller scope: the API key, and (optionally) one end
+user of that key. Conversation reuse and saved memory never cross scopes, so two
+keys — or two users of one key — never see each other's history.
+
+| Field / header | Meaning |
+| --- | --- |
+| `user`, `metadata.user_id`, `X-User-Id` | End-user id. Keeps each person's history and memory apart. It is **not** a conversation id. |
+| `session_id`, `conversation_id`, `X-Session-Id` | One conversation. Optional — without it the router matches the conversation from the messages you send. |
+| `remember` | Text (or list) to save as memory for this user before replying. |
+| `memory: false` / `X-Memory: off` | Skip saved memory for this request. |
+
+A conversation is only continued when the previous assistant reply you send back
+matches the one the router stored, so two chats that start the same way are never mixed.
+
+```
+GET    /v1/memory?user=<id>            list notes (no user = notes for everyone on the key)
+POST   /v1/memory  {"user","content"}  save a note ("memories": [...] for several)
+DELETE /v1/memory/<note id>?user=<id>  delete one note
+DELETE /v1/memory?user=<id>            delete that user's notes (?all=1 without user = whole key)
+DELETE /v1/history?user=<id>           forget remembered conversations
+```
+
+Notes and remembered conversation text are encrypted on disk. Revoking a key
+deletes its memory and history. In the dashboard, **API keys → Memory** shows and
+edits every note, turns memory on/off per key and clears the key's chat history.

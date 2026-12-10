@@ -5591,3 +5591,29 @@ input:focus, select:focus, textarea:focus,
 @media (max-width: 700px) { .combo-list { grid-template-columns: 1fr; } }
 .combos-card .combo-list, .combos-card .form-error { margin-left: 20px; margin-right: 20px; }
 @media (max-width: 700px) { .combos-card .combo-list, .combos-card .form-error { margin-left: 14px; margin-right: 14px; } }
+
+/* ---------- Key memory ---------- */
+.mem-pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; background: var(--zc-coral-soft); color: var(--zc-coral-text); }
+.mem-body { display: flex; flex-direction: column; gap: 14px; padding: 16px 22px 8px; }
+.mem-toggle { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 14px; border-radius: 14px; background: var(--zc-bg-2); border: 1px solid var(--zc-border-soft); cursor: pointer; }
+.mem-toggle span { display: flex; flex-direction: column; gap: 2px; }
+.mem-toggle small { color: var(--zc-text-3); font-size: 12px; }
+.mem-toggle input { width: 42px; height: 24px; accent-color: var(--zc-coral); flex-shrink: 0; }
+.mem-add { display: flex; flex-direction: column; gap: 8px; margin: 0; }
+.mem-add textarea { width: 100%; resize: vertical; min-height: 60px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--zc-border); font: inherit; }
+.mem-add-row { display: flex; gap: 8px; }
+.mem-add-row input { flex: 1; min-width: 0; height: 40px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--zc-border); }
+.mem-list { display: flex; flex-direction: column; gap: 12px; max-height: 340px; overflow: auto; }
+.mem-group { display: flex; flex-direction: column; gap: 6px; }
+.mem-group-head { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--zc-text-3); font-weight: 600; }
+.mem-group-head code, .mem-list code { text-transform: none; letter-spacing: 0; font-family: var(--mono); color: var(--zc-coral-text); background: var(--zc-surface-2); padding: 1px 6px; border-radius: 6px; }
+.mem-item { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; column-gap: 10px; align-items: center; padding: 9px 12px; border-radius: 12px; background: var(--zc-bg-2); border: 1px solid var(--zc-border-soft); }
+.mem-item span { font-size: 13.5px; line-height: 1.45; word-break: break-word; }
+.mem-item small { grid-column: 1; font-size: 11px; color: var(--zc-text-3); }
+.mem-item button { grid-column: 2; grid-row: 1 / span 2; }
+.mem-help summary { cursor: pointer; color: var(--zc-coral-text); font-size: 13px; }
+.mem-help pre { margin: 8px 0 0; padding: 12px; border-radius: 12px; background: var(--zc-bg-2); border: 1px solid var(--zc-border-soft); white-space: pre-wrap; font-size: 11.5px; line-height: 1.55; color: var(--zc-text-2); }
+.danger-text { color: var(--zc-red) !important; }
+@media (max-width: 640px) { .mem-body { padding: 14px 16px 8px; } .mem-add-row { flex-direction: column; } }
+.btn.ghost.danger-text { color: var(--zc-red) !important; }
+@media (max-width: 640px) { .mem-add-row input { flex: none; width: 100%; height: 44px; } .mem-add-row .btn { width: 100%; } }
