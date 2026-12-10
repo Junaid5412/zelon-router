@@ -198,14 +198,14 @@ function initials(name) {
 }
 
 const AVATAR_PALETTE = [
-  ['#75edce', '#38bdf8'],
-  ['#38bdf8', '#8b5cf6'],
-  ['#a78bfa', '#f472b6'],
-  ['#fbbf24', '#f97316'],
-  ['#34d399', '#10b981'],
-  ['#60a5fa', '#6366f1'],
-  ['#f472b6', '#fb7185'],
-  ['#2dd4bf', '#0ea5e9'],
+  ['#d97757', '#c4613f'],
+  ['#c7955b', '#b07f45'],
+  ['#7f9f7a', '#6b8b66'],
+  ['#7d93b0', '#687e9b'],
+  ['#a7829e', '#906b87'],
+  ['#b9886f', '#a3735b'],
+  ['#6f9e98', '#5c8a84'],
+  ['#c27c7c', '#ab6767'],
 ];
 
 // Clean one-letter avatar: the account's email or name, tinted per account.
@@ -376,7 +376,8 @@ function openModal(html, options = {}) {
    Data & routing
    ------------------------------------------------------------ */
 
-async function refresh() {
+async function refresh(options = {}) {
+  const background = options.background === true;
   if (state.refreshing) return;
   state.refreshing = true;
   try {
@@ -409,7 +410,13 @@ async function refresh() {
     }
     renderSidebar();
     renderEndpoint();
-    if (state.page !== 'playground' || !state.chat.busy) {
+    // Re-draw the page only when something actually changed. The playground is
+    // never re-drawn by the background refresh (it would wipe what you type).
+    const signature = pageSignature(data);
+    const pageChanged = state.renderedPage !== state.page;
+    if (!background || pageChanged || (state.page !== 'playground' && signature !== state.renderedSignature)) {
+      state.renderedSignature = signature;
+      state.renderedPage = state.page;
       renderCurrentPage();
     }
   } catch (error) {
@@ -423,6 +430,17 @@ async function refresh() {
     }
   } finally {
     state.refreshing = false;
+  }
+}
+
+// Cheap fingerprint of what the pages show; ignores ever-changing clocks.
+function pageSignature(data) {
+  try {
+    return JSON.stringify(data, (key, value) =>
+      key === 'now' || key === 'serverTime' || key === 'uptime' || key === 'uptimeSeconds' ? undefined : value,
+    );
+  } catch {
+    return String(Math.random());
   }
 }
 
@@ -445,12 +463,6 @@ function showLogin() {
   $('#appRoot')?.classList.add('hidden');
   gate.classList.remove('hidden');
   gate.innerHTML = `
-    <div class="auth-scene" aria-hidden="true">
-      <span class="auth-orb auth-orb-a"></span>
-      <span class="auth-orb auth-orb-b"></span>
-      <span class="auth-orb auth-orb-c"></span>
-      <span class="auth-grid"></span>
-    </div>
     <div class="auth-card auth-glass">
       <div class="auth-brand">
         <div class="auth-logo-ring" aria-hidden="true">
@@ -594,6 +606,7 @@ function navigate(page) {
     history[update](null, '', '#' + page);
   }
   renderCurrentPage(true);
+  state.renderedPage = state.page;
   window.scrollTo(0, 0);
 }
 
@@ -905,13 +918,13 @@ function renderOverview() {
       </div>
       <div class="gateway-art" aria-hidden="true">
         <svg viewBox="0 0 350 160" fill="none">
-          <defs><pattern id="dotGrid" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#458075"/></pattern>
-          <linearGradient id="tile" x2="1" y2="1"><stop stop-color="#336d64"/><stop offset="1" stop-color="#193d3b"/></linearGradient></defs>
+          <defs><pattern id="dotGrid" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#9a5a44"/></pattern>
+          <linearGradient id="tile" x2="1" y2="1"><stop stop-color="#7f4a38"/><stop offset="1" stop-color="#193d3b"/></linearGradient></defs>
           <path fill="url(#dotGrid)" opacity=".6" d="M0 0h350v160H0z"/>
-          <g stroke="#539a88" stroke-width="1.5"><path d="m20 86 58 34 76-44m-35 28 49 29 50-29M180 65l70-40 46 27M202 77l55 32 69-40"/><path d="m44 45 69 40m141-20 40-23" stroke-dasharray="4 5"/></g>
-          <g fill="#91efcf"><circle cx="20" cy="86" r="3"/><circle cx="168" cy="133" r="3"/><circle cx="296" cy="52" r="3"/><circle cx="326" cy="69" r="3"/></g>
-          <g stroke-linejoin="round" stroke="#5eac98"><path d="m108 86 66-35 66 35v10l-66 36-66-36z" fill="#123a36"/><path d="m108 74 66-35 66 35v10l-66 36-66-36z" fill="#19493f"/><path d="m108 61 66-36 66 36v10l-66 36-66-36z" fill="#215b50"/><path d="m108 61 66-36 66 36-66 36z" fill="url(#tile)"/></g>
-          <path d="m149 59 25-14 28 15-36 5 17 9-9 5-30-16 36-5-7-4-15 9z" fill="#9ff5d8"/>
+          <g stroke="#b86d52" stroke-width="1.5"><path d="m20 86 58 34 76-44m-35 28 49 29 50-29M180 65l70-40 46 27M202 77l55 32 69-40"/><path d="m44 45 69 40m141-20 40-23" stroke-dasharray="4 5"/></g>
+          <g fill="#e9a183"><circle cx="20" cy="86" r="3"/><circle cx="168" cy="133" r="3"/><circle cx="296" cy="52" r="3"/><circle cx="326" cy="69" r="3"/></g>
+          <g stroke-linejoin="round" stroke="#c97a5d"><path d="m108 86 66-35 66 35v10l-66 36-66-36z" fill="#123a36"/><path d="m108 74 66-35 66 35v10l-66 36-66-36z" fill="#19493f"/><path d="m108 61 66-36 66 36v10l-66 36-66-36z" fill="#5e3729"/><path d="m108 61 66-36 66 36-66 36z" fill="url(#tile)"/></g>
+          <path d="m149 59 25-14 28 15-36 5 17 9-9 5-30-16 36-5-7-4-15 9z" fill="#f0b49c"/>
         </svg>
       </div>
     </section>
@@ -3669,13 +3682,13 @@ function boot() {
   refresh();
 
   window.addEventListener('focus', () => {
-    if (state.page === 'accounts' && !state.authRequired && !document.hidden) refresh();
+    if (state.page === 'accounts' && !state.authRequired && !document.hidden) refresh({ background: true });
   });
 
   setInterval(() => {
     if (document.hidden || state.authRequired) return;
     if (document.body.classList.contains('modal-open')) return;
-    refresh();
+    refresh({ background: true });
   }, 8000);
 }
 
