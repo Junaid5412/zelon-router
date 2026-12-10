@@ -1302,28 +1302,33 @@ function fmtSpan(ms) {
 function sessionLine(account) {
   const session = account.session || {};
   const now = Date.now();
+  const start = Number(session.startedAt) || 0;
+  const ended = Number(session.endedAt) || 0;
+  const expires = Number(session.expiresAt) || 0;
+  const day = (ms) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  const when = (ms) => new Date(ms).toLocaleString();
   const parts = [];
   const tips = [];
-  if (session.endedAt && session.startedAt) {
-    parts.push(`lasted ${fmtSpan(session.endedAt - session.startedAt)}${session.estimatedStart ? '+' : ''}`);
-    tips.push(`Session ended ${new Date(session.endedAt).toLocaleString()} (signed in ${new Date(session.startedAt).toLocaleString()}${session.estimatedStart ? ', or earlier' : ''}).`);
-  } else if (session.startedAt) {
-    parts.push(`age ${fmtSpan(now - session.startedAt)}${session.estimatedStart ? '+' : ''}`);
-    tips.push(`Signed in ${new Date(session.startedAt).toLocaleString()}${session.estimatedStart ? ' or earlier (added before session tracking)' : ''}.`);
+  if (ended && start) {
+    parts.push(`lasted ${fmtSpan(ended - start)}`);
+    tips.push(`Signed in ${when(start)}, session ended ${when(ended)}.`);
+  } else if (start) {
+    parts.push(`up ${fmtSpan(now - start)} · since ${day(start)}`);
+    tips.push(`Session running since ${when(start)}${session.estimatedStart ? ' (when the account was added)' : ''}.`);
   }
-  if (session.expiresAt) {
-    const left = session.expiresAt - now;
-    parts.push(left > 0 ? `cookie ends in ${fmtSpan(left)}` : 'cookie expired');
-    tips.push(`Cookie expiry date: ${new Date(session.expiresAt).toLocaleString()}. The provider can still end a session earlier.`);
+  if (expires) {
+    const left = expires - now;
+    parts.push(left > 0 ? `ends in ${fmtSpan(left)}` : 'cookie expired');
+    tips.push(`Cookie expiry date: ${when(expires)}. The provider can still end a session earlier.`);
   } else {
     tips.push(account.provider === 'deepseek'
       ? 'DeepSeek tokens carry no expiry date; DeepSeek can end them at any time.'
       : 'Expiry date not seen yet — it is read at sign-in / re-login, or when Claude refreshes the cookie.');
   }
-  const past = (session.lifetimes || []).filter((item) => item.ms > 0);
-  if (past.length) tips.push(`Past sessions lasted: ${past.map((item) => fmtSpan(item.ms) + (item.estimated ? '+' : '')).join(', ')}.`);
+  const past = (session.lifetimes || []).filter((item) => Number(item.ms) > 0);
+  if (past.length) tips.push(`Past sessions lasted: ${past.map((item) => fmtSpan(item.ms)).join(', ')}.`);
   if (!parts.length) return '';
-  return `<div class="mini-session ${session.endedAt ? 'ended' : ''}" title="${esc(tips.join(' '))}">⏱ ${esc(parts.join(' · '))}</div>`;
+  return `<div class="mini-session ${ended ? 'ended' : ''}" title="${esc(tips.join(' '))}">⏱ ${esc(parts.join(' · '))}</div>`;
 }
 
 function renderAccounts() {
