@@ -5084,3 +5084,17 @@ td[data-label="Actions"] .actions {
   align-self: stretch;
   justify-content: flex-start;
 }
+
+/* ---------- Session test popup ---------- */
+.test-title{font-size:18px !important;line-height:1.25;margin:0}
+.test-account{margin:2px 0 0 !important;font-weight:600;color:var(--text,#e8ecf5) !important;font-size:14px !important;word-break:break-word}
+.test-sub{margin:4px 0 0 !important;font-size:12.5px !important;opacity:.75}
+.test-body{display:flex;flex-direction:column;gap:14px;padding:16px 22px 8px}
+.test-body .callout{margin:0;line-height:1.5;word-break:break-word}
+.test-section{display:flex;flex-direction:column;gap:8px;border:1px solid var(--line,rgba(255,255,255,.08));border-radius:14px;padding:12px 14px;background:rgba(255,255,255,.02)}
+.test-label{font-size:11px;letter-spacing:.08em;text-transform:uppercase;opacity:.6;font-weight:600}
+.test-org{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between}
+.test-org-name{font-weight:600;word-break:break-word}
+.test-org-caps{display:flex;flex-wrap:wrap;gap:6px}
+.test-body .usage-account{margin:0}
+@media (max-width:640px){.test-body{padding:14px 16px 8px}.test-title{font-size:17px !important}}

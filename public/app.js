@@ -2035,31 +2035,40 @@ function openTestResult(result) {
       : refreshed
         ? 'Cookies refreshed · organization verified · models synced · usage pinged'
         : 'Cookies refreshed · organization verified · models synced';
-  const orgs = Array.isArray(result.organizations) && result.organizations.length
-    ? result.organizations.map((o) => `${esc(o.name)} · ${esc(o.capabilities?.join(', ') || '')}`).join(' · ')
-    : '';
+  const orgs = Array.isArray(result.organizations) ? result.organizations : [];
+  const orgHTML = orgs
+    .map(
+      (o) => `<div class="test-org">
+        <span class="test-org-name">${esc(o.name)}</span>
+        <span class="test-org-caps">${(o.capabilities || []).map((c) => `<span class="pill subtle">${esc(String(c).replace(/_/g, ' '))}</span>`).join('')}</span>
+      </div>`,
+    )
+    .join('');
   openModal(
     `
     <div class="modal-head">
       <div>
-        <h2>Session test · ${esc(account.name || `${providerName(provider)} account`)}</h2>
-        <p>${esc(subtitle)}</p>
+        <h2 class="test-title">Session test</h2>
+        <p class="test-account">${esc(account.name || `${providerName(provider)} account`)}</p>
+        <p class="test-sub">${esc(subtitle)}</p>
       </div>
       <button class="icon-btn" data-close aria-label="Close">${ICON.close}</button>
     </div>
-    ${result.warning ? `<div class="callout warn" style="margin:0 0 14px">${esc(result.warning)}</div>` : ''}
-    ${orgs ? `<div class="small-empty" style="margin:0 0 14px">Organization · ${orgs}</div>` : ''}
-    ${
-      provider === 'deepseek'
-        ? '<div class="small-empty" style="margin:0 0 14px">DeepSeek free web accounts do not expose usage windows.</div>'
-        : `<div class="usage-account">
-      <div class="usage-top">
-        <strong>Usage meters</strong>
-        <span class="pill subtle">${esc(account.usage?.representativeClaim?.replace('_', ' ') || (account.usage ? account.usage.type || 'within limit' : 'no usage data'))}</span>
-      </div>
-      ${usageMetersHTML(account, { detail: true })}
-    </div>`
-    }
+    <div class="test-body">
+      ${result.warning ? `<div class="callout warn">${esc(result.warning)}</div>` : ''}
+      ${orgHTML ? `<div class="test-section"><div class="test-label">Organization</div>${orgHTML}</div>` : ''}
+      ${
+        provider === 'deepseek'
+          ? '<div class="small-empty">DeepSeek free web accounts do not expose usage windows.</div>'
+          : `<div class="usage-account">
+        <div class="usage-top">
+          <strong>Usage meters</strong>
+          <span class="pill subtle">${esc(String(account.usage?.representativeClaim || (account.usage ? account.usage.type || 'within limit' : 'no usage data')).replace(/_/g, ' '))}</span>
+        </div>
+        ${usageMetersHTML(account, { detail: true })}
+      </div>`
+      }
+    </div>
     <div class="modal-actions">
       <button class="btn ghost" type="button" data-close>Close</button>
     </div>
