@@ -334,7 +334,12 @@ function openModal(html, options = {}) {
     button.addEventListener('click', close);
   });
 
-  $('h2', root).id = 'dialogTitle';
+  // Label the dialog by its own heading without renaming ids that the dialog code relies on.
+  const heading = $('h2', root);
+  if (heading) {
+    if (!heading.id) heading.id = 'dialogTitle';
+    $('.modal', root).setAttribute('aria-labelledby', heading.id);
+  }
   $('.modal', root).focus();
   if (options.onMount) options.onMount({ root, close });
   return close;
