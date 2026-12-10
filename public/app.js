@@ -395,6 +395,7 @@ async function refresh(options = {}) {
     $('#topLogoutBtn')?.classList.toggle('hidden', !data.server?.adminAuth);
     if (
       state.chat.model !== 'auto' &&
+      !(data.settings?.combos || []).some((combo) => `combo/${combo.id}` === state.chat.model) &&
       !data.models?.some(
         (model) => model.id === state.chat.model || model.web === state.chat.model,
       )
@@ -874,7 +875,7 @@ function logsTable(logs, emptyText = 'No requests yet.') {
               <td data-label="Account">${isAdmin ? `<span class="mono small">${esc(log.action || '—')}</span>` : esc(log.account || '—')}</td>
               <td data-label="Model" class="mono small">${isAdmin
                 ? `<span class="muted">audit</span>`
-                : `${esc(log.model || '—')}${log.effort ? `<span class="muted"> · ${esc(log.effort)}</span>` : ''}${log.reused ? '<span class="muted"> · cached</span>' : ''}`}</td>
+                : `${esc(log.model || '—')}${log.effort ? `<span class="muted"> · ${esc(log.effort)}</span>` : ''}${log.reused ? '<span class="muted"> · cached</span>' : ''}${log.route ? `<span class="muted route-note"> · ${esc(routeLabel(log.route))}</span>` : ''}`}</td>
               <td data-label="Tokens" class="mono small token-cell">${isAdmin
                 ? '<span class="muted">—</span>'
                 : `↑ ${fmtNum(log.inputTokens || 0)} · ↓ ${fmtNum(log.outputTokens || 0)}${log.cachedTokens ? ` · ⚡ ${fmtNum(log.cachedTokens)}` : ''}`}</td>
@@ -2435,6 +2436,15 @@ const CHAT_ICON = {
   user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
 };
 
+function routeLabel(route) {
+  if (!route) return '';
+  const parts = [];
+  if (route.combo) parts.push(`combo ${route.combo}`);
+  if (route.reason === 'fallback') parts.push(`fallback from ${route.from || 'requested model'}`);
+  if (route.reason === 'vision') parts.push(`vision model for images${route.from ? ` (asked ${route.from})` : ''}`);
+  return parts.join(' · ');
+}
+
 function bubbleHTML(message, index) {
   if (message.role === 'user') {
     const files = (message.files || []).length
@@ -2453,6 +2463,8 @@ function bubbleHTML(message, index) {
   if (message.model) chips.push(`<span class="msg-chip">${esc(message.model)}</span>`);
   if (message.effort) chips.push(`<span class="msg-chip">${esc(message.effort)} effort</span>`);
   if (message.reused) chips.push('<span class="msg-chip">cached chat</span>');
+  const routeChip = routeLabel(message.route);
+  if (routeChip) chips.push(`<span class="msg-chip route">${esc(routeChip)}</span>`);
 
   const body = message.content
     ? (message.error ? esc(message.content) : mdLite(message.content))
@@ -2624,6 +2636,7 @@ async function sendChat() {
           assistant.model = event.model || null;
           assistant.effort = event.effort || null;
           assistant.reused = Boolean(event.reused);
+          assistant.route = event.route || null;
           if (route) {
             route.textContent = `Streaming via ${event.account || 'the pool'}${
               event.model ? ` · ${event.model}` : ''
@@ -2709,14 +2722,23 @@ function modelOptionsHTML(selected) {
       ? [{ id: selected, name: selected }]
       : [];
 
+  const combos = state.data?.settings?.combos || [];
+  const comboGroup = combos.length
+    ? `<optgroup label="Combos">${combos
+        .map((combo) => `<option value="combo/${esc(combo.id)}" ${selected === `combo/${combo.id}` ? 'selected' : ''}>${esc(combo.name)} · combo</option>`)
+        .join('')}</optgroup>`
+    : '';
   return [
     `<option value="auto" ${selected === 'auto' ? 'selected' : ''}>Auto · account default</option>`,
-    ...[...models, ...extra].map(
+    comboGroup,
+    combos.length ? '<optgroup label="Models">' : '',
+    ...[...models, ...extra.filter((m) => !String(m.id).startsWith('combo/'))].map(
       (model) =>
         `<option value="${esc(model.id)}" ${
           selected === model.id || selected === model.web ? 'selected' : ''
         }>${esc(model.name || model.label || model.id)}</option>`,
     ),
+    combos.length ? '</optgroup>' : '',
   ].join('');
 }
 
@@ -3063,6 +3085,158 @@ function settingsEffortOptions(selected) {
   ].join('');
 }
 
+/* ---------- Combos editor ---------- */
+
+function modelProviderLabel(id) {
+  const text = String(id || '').toLowerCase();
+  if (text.startsWith('deepseek')) return 'DeepSeek';
+  if (text.startsWith('claude')) return 'Claude';
+  const head = text.split(/[-/:]/)[0];
+  return head ? head[0].toUpperCase() + head.slice(1) : 'Model';
+}
+
+function modelLooksVision(id) {
+  const text = String(id || '').toLowerCase();
+  return text.startsWith('claude') || /(^|[^a-z])(vision|vl)([^a-z]|$)/.test(text);
+}
+
+function comboSlugClient(name) {
+  return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+}
+
+function setupCombosEditor() {
+  state.comboDraft = JSON.parse(JSON.stringify(state.data.settings.combos || []));
+  renderComboList();
+  $('#comboNew').addEventListener('click', () => {
+    const n = state.comboDraft.length + 1;
+    state.comboDraft.push({ id: '', name: `Combo ${n}`, models: [], fallback: true });
+    renderComboList();
+    const inputs = document.querySelectorAll('.combo-name');
+    inputs[inputs.length - 1]?.focus();
+  });
+  $('#comboList').addEventListener('input', (event) => {
+    const box = event.target.closest('[data-combo]');
+    if (!box) return;
+    const combo = state.comboDraft[Number(box.dataset.combo)];
+    if (event.target.classList.contains('combo-name')) {
+      combo.name = event.target.value;
+      const idLine = box.querySelector('.combo-id code');
+      if (idLine) idLine.textContent = `combo/${comboSlugClient(combo.name) || '…'}`;
+    }
+    if (event.target.classList.contains('combo-fb')) combo.fallback = event.target.checked;
+  });
+  $('#comboList').addEventListener('change', (event) => {
+    const box = event.target.closest('[data-combo]');
+    if (box && event.target.classList.contains('combo-fb')) {
+      state.comboDraft[Number(box.dataset.combo)].fallback = event.target.checked;
+    }
+  });
+  $('#comboList').addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    const box = event.target.closest('[data-combo]');
+    if (!button || !box) return;
+    const combo = state.comboDraft[Number(box.dataset.combo)];
+    const i = Number(button.dataset.i);
+    if (button.dataset.op === 'del-combo') {
+      state.comboDraft.splice(Number(box.dataset.combo), 1);
+    } else if (button.dataset.op === 'add') {
+      const select = box.querySelector('.combo-add select');
+      if (select?.value && !combo.models.includes(select.value) && combo.models.length < 8) combo.models.push(select.value);
+    } else if (button.dataset.op === 'up' && i > 0) {
+      [combo.models[i - 1], combo.models[i]] = [combo.models[i], combo.models[i - 1]];
+    } else if (button.dataset.op === 'down' && i < combo.models.length - 1) {
+      [combo.models[i + 1], combo.models[i]] = [combo.models[i], combo.models[i + 1]];
+    } else if (button.dataset.op === 'remove') {
+      combo.models.splice(i, 1);
+    } else {
+      return;
+    }
+    renderComboList();
+  });
+  $('#comboSave').addEventListener('click', saveCombos);
+}
+
+function renderComboList() {
+  const host = $('#comboList');
+  if (!host) return;
+  const models = catalogModels();
+  if (!state.comboDraft.length) {
+    host.innerHTML = '<div class="small-empty">No combos yet. Example: <strong>Coding</strong> = DeepSeek Expert → Sonnet 5.5 → DeepSeek Chat. Click <strong>+ New combo</strong>.</div>';
+    return;
+  }
+  host.innerHTML = state.comboDraft
+    .map((combo, index) => {
+      const free = models.filter((model) => !combo.models.includes(model.id));
+      const steps = combo.models.length
+        ? combo.models
+            .map((id, i) => {
+              const model = models.find((m) => m.id === id || m.web === id);
+              return `<li class="combo-step">
+                <span class="combo-num">${i + 1}</span>
+                <span class="combo-model"><strong>${esc(model?.name || id)}</strong><small>${esc(modelProviderLabel(id))}${modelLooksVision(id) ? ' · reads images' : ''}${model ? '' : ' · not on any account'}</small></span>
+                <span class="combo-tools">
+                  <button type="button" class="combo-btn" data-op="up" data-i="${i}" aria-label="Move up" ${i === 0 ? 'disabled' : ''}>↑</button>
+                  <button type="button" class="combo-btn" data-op="down" data-i="${i}" aria-label="Move down" ${i === combo.models.length - 1 ? 'disabled' : ''}>↓</button>
+                  <button type="button" class="combo-btn danger" data-op="remove" data-i="${i}" aria-label="Remove">×</button>
+                </span>
+              </li>`;
+            })
+            .join('')
+        : '<li class="combo-empty">Add at least one model.</li>';
+      return `<div class="combo" data-combo="${index}">
+        <div class="combo-head">
+          <input class="combo-name" value="${esc(combo.name)}" maxlength="40" aria-label="Combo name" placeholder="Combo name">
+          <button type="button" class="btn tiny ghost combo-del" data-op="del-combo">Delete</button>
+        </div>
+        <ol class="combo-steps">${steps}</ol>
+        <div class="combo-add">
+          <select aria-label="Model to add">${free.map((m) => `<option value="${esc(m.id)}">${esc(m.name || m.id)} · ${esc(modelProviderLabel(m.id))}</option>`).join('')}</select>
+          <button type="button" class="btn tiny ghost" data-op="add" ${free.length && combo.models.length < 8 ? '' : 'disabled'}>Add</button>
+        </div>
+        <label class="checkline combo-fb-line"><input type="checkbox" class="combo-fb" ${combo.fallback !== false ? 'checked' : ''}> When all of these fail, continue with smart fallback</label>
+        <div class="combo-id">Model id: <code>combo/${esc(comboSlugClient(combo.name) || '…')}</code></div>
+      </div>`;
+    })
+    .join('');
+}
+
+async function saveCombos() {
+  const button = $('#comboSave');
+  const errorBox = $('#comboError');
+  errorBox.classList.add('hidden');
+  const combos = state.comboDraft.map((combo) => ({ ...combo, id: comboSlugClient(combo.name) }));
+  const bad = combos.find((combo) => !combo.name.trim() || !combo.models.length);
+  if (bad) {
+    errorBox.textContent = 'Every combo needs a name and at least one model.';
+    errorBox.classList.remove('hidden');
+    return;
+  }
+  const ids = combos.map((combo) => combo.id);
+  if (new Set(ids).size !== ids.length) {
+    errorBox.textContent = 'Two combos have the same name.';
+    errorBox.classList.remove('hidden');
+    return;
+  }
+  button.disabled = true;
+  try {
+    const result = await api('/api/settings', { method: 'PUT', body: { combos } });
+    state.data.settings = result.settings;
+    state.comboDraft = JSON.parse(JSON.stringify(result.settings.combos || []));
+    renderComboList();
+    toast('Combos saved', 'success');
+    const saved = $('#comboSaved');
+    if (saved) {
+      saved.textContent = 'Saved just now';
+      setTimeout(() => { if (saved) saved.textContent = ''; }, 3000);
+    }
+  } catch (error) {
+    errorBox.textContent = error.message;
+    errorBox.classList.remove('hidden');
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function renderSettings() {
   const data = state.data;
   const settings = data.settings;
@@ -3117,6 +3291,10 @@ function renderSettings() {
         <label class="checkline">
           <input type="checkbox" name="deleteConversations" ${settings.deleteConversations ? 'checked' : ''}>
           Delete conversations after each reply when reuse is off
+        </label>
+        <label class="checkline">
+          <input type="checkbox" name="smartFallback" ${settings.smartFallback !== false ? 'checked' : ''}>
+          Smart fallback — if a model fails on every account, try the closest other model (same AI first, then other AIs). Images always go to a model that can see them.
         </label>
         <div class="form-error hidden" id="settingsError"></div>
         <div class="card-actions">
@@ -3175,7 +3353,23 @@ function renderSettings() {
         </div>
       </div>
     </div>
+    <div class="card settings-card combos-card" id="combosCard">
+      <div class="card-head">
+        <div>
+          <h3>Combos</h3>
+          <p>A combo is a named list of models tried in order. Each model is tried on every account that has it before the next one. Pick a combo like any model (Playground, or <code>combo/name</code> in the API).</p>
+        </div>
+        <button class="btn tiny ghost" type="button" id="comboNew">+ New combo</button>
+      </div>
+      <div id="comboList" class="combo-list"></div>
+      <div class="form-error hidden" id="comboError"></div>
+      <div class="card-actions">
+        <button class="btn primary" type="button" id="comboSave">Save combos</button>
+        <span class="muted small" id="comboSaved"></span>
+      </div>
+    </div>
   `;
+  setupCombosEditor();
 
   const form = $('#settingsForm');
   form.addEventListener('submit', async (event) => {
@@ -3198,6 +3392,7 @@ function renderSettings() {
           requestTimeoutSeconds: Number(formData.get('requestTimeoutSeconds')),
           reuseConversations: formData.get('reuseConversations') === 'on',
           deleteConversations: formData.get('deleteConversations') === 'on',
+          smartFallback: formData.get('smartFallback') === 'on',
         },
       });
       state.data.settings = result.settings;

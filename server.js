@@ -238,7 +238,7 @@ const server = http.createServer(async (req, res) => {
       }
       return sendJson(res, 200, {
         object: 'list',
-        data: publicModelList(state().accounts),
+        data: publicModelList(state().accounts, state().settings),
       });
     }
 
