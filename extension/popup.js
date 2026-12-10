@@ -282,26 +282,28 @@ async function captureSession(switchAfter = false) {
 
     const account = payload.account;
     const label = account?.name || `${providerName(provider)} account`;
+    // The router updates an account it already has instead of adding it twice.
+    const verb = payload.refreshed ? 'Updated the session of' : 'Saved';
     dashboardLink.href = routerUrl + '/';
     dashboardLink.hidden = false;
     if (switchAfter) {
       // Only reached after the router saved the account.
-      setStatus(`Saved ${label}. Clearing this browser's ${providerName(provider)} sign-in (no logout)…`);
+      setStatus(`${verb} ${label}. Clearing this browser's ${providerName(provider)} sign-in (no logout)…`);
       try {
         await switchAccount(tab, provider);
         setStatus(
-          `Saved ${label} and cleared this browser's ${providerName(provider)} sign-in without logging out. Sign in with the next account, then click Send & switch again.`,
+          `${verb} ${label} and cleared this browser's ${providerName(provider)} sign-in without logging out. Sign in with the next account, then click Send & switch again.`,
           'ok',
         );
       } catch (error) {
         setStatus(
-          `Saved ${label}, but clearing the sign-in failed: ${error.message}. Do NOT press Log out — clear the site data instead.`,
+          `${verb} ${label}, but clearing the sign-in failed: ${error.message}. Do NOT press Log out — clear the site data instead.`,
           'err',
         );
       }
       return;
     }
-    setStatus(`Connected: ${label}. You can close this popup.`, 'ok');
+    setStatus(payload.refreshed ? `Already connected — updated the session of ${label}. You can close this popup.` : `Connected: ${label}. You can close this popup.`, 'ok');
     captureButton.hidden = true;
     if (switchButton) switchButton.hidden = true;
   } catch (error) {
