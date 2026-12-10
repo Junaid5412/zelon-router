@@ -694,6 +694,7 @@ function navigate(page) {
   if (!Object.hasOwn(PAGES, page)) page = 'overview';
   closeDrawer();
   state.page = page;
+  document.body.classList.toggle('on-playground', page === 'playground');
   $$('.nav-item').forEach((item) => {
     const active = item.dataset.nav === page;
     item.classList.toggle('active', active);
@@ -3050,6 +3051,29 @@ function bubbleHTML(message, index) {
     </div>`;
 }
 
+const PG_SUGGESTIONS = [
+  { title: 'Explain routing', hint: 'Round-robin in one sentence', prompt: 'Explain round-robin routing in one sentence.', icon: lineIcon('M4 7h11l-3-3M20 17H9l3 3') },
+  { title: 'Write code', hint: 'A small debounce helper', prompt: 'Write a tiny JavaScript debounce function with a comment.', icon: lineIcon('m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14') },
+  { title: 'Get ideas', hint: 'Uses for an API gateway', prompt: 'Give me three practical uses for an OpenAI-compatible gateway.', icon: lineIcon('M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3Z') },
+  { title: 'Summarise', hint: 'Why rotate accounts', prompt: 'Summarise the benefits of rotating requests across several accounts, as a short bullet list.', icon: lineIcon('M5 6h14M5 12h10M5 18h7') },
+];
+
+// Size the chat to the visible screen (also when the phone keyboard opens).
+function fitPlayground() {
+  const card = document.querySelector('.playground.pg-v2');
+  if (!card || state.page !== 'playground') return;
+  const viewport = window.visualViewport;
+  const visible = viewport ? viewport.height + viewport.offsetTop : window.innerHeight;
+  const top = card.getBoundingClientRect().top + (window.scrollY || 0) - (viewport?.offsetTop || 0);
+  const gap = window.innerWidth <= 700 ? 0 : 16;
+  card.style.height = `${Math.max(360, Math.round(visible - Math.max(top, 0) - gap))}px`;
+}
+if (!window.__fitPlaygroundBound) {
+  window.__fitPlaygroundBound = true;
+  window.addEventListener('resize', () => requestAnimationFrame(fitPlayground));
+  window.visualViewport?.addEventListener('resize', () => requestAnimationFrame(fitPlayground));
+}
+
 function renderChatMessages() {
   const wrap = $('#pgMessages');
   if (!wrap) return;
@@ -3057,14 +3081,16 @@ function renderChatMessages() {
   if (state.chat.messages.length === 0) {
     wrap.innerHTML = `
       <div class="pg-empty">
-        <div class="pg-hero-mark"><img src="/favicon.svg" width="34" height="34" alt=""></div>
+        <div class="pg-hero-mark"><img src="/favicon.svg" width="44" height="44" alt=""></div>
         <h3>How can I help today?</h3>
-        <p>Every message goes to the next healthy account in your pool. The tag under each reply shows who answered.</p>
+        <p>Each message goes to the next healthy account in your pool. The tag under a reply shows who answered.</p>
         <div class="pg-suggest-grid">
-          <button class="pg-suggest" type="button" data-suggestion="Explain round-robin routing in one sentence."><strong>Explain routing</strong><span>Round-robin in one sentence</span></button>
-          <button class="pg-suggest" type="button" data-suggestion="Write a tiny JavaScript debounce function with a comment."><strong>Write code</strong><span>A small debounce helper</span></button>
-          <button class="pg-suggest" type="button" data-suggestion="Give me three practical uses for an OpenAI-compatible gateway."><strong>Get ideas</strong><span>Uses for an API gateway</span></button>
-          <button class="pg-suggest" type="button" data-suggestion="Summarise the benefits of rotating requests across several accounts, as a short bullet list."><strong>Summarise</strong><span>Why rotate accounts</span></button>
+          ${PG_SUGGESTIONS.map(
+            (item) => `<button class="pg-suggest" type="button" data-suggestion="${esc(item.prompt)}">
+              <span class="pg-suggest-icon" aria-hidden="true">${item.icon}</span>
+              <span class="pg-suggest-text"><strong>${esc(item.title)}</strong><small>${esc(item.hint)}</small></span>
+            </button>`,
+          ).join('')}
         </div>
       </div>`;
     return;
@@ -3293,7 +3319,7 @@ function modelOptionsHTML(selected) {
         .join('')}</optgroup>`
     : '';
   return [
-    `<option value="auto" ${selected === 'auto' ? 'selected' : ''}>Auto · account default</option>`,
+    `<option value="auto" ${selected === 'auto' ? 'selected' : ''}>Auto (default)</option>`,
     comboGroup,
     combos.length ? '<optgroup label="Models">' : '',
     ...[...models, ...extra.filter((m) => !String(m.id).startsWith('combo/'))].map(
@@ -3468,6 +3494,9 @@ function renderPlayground() {
   renderPendingFiles();
   renderChatMessages();
   updateSendState();
+  window.scrollTo(0, 0);
+  fitPlayground();
+  requestAnimationFrame(fitPlayground);
 }
 
 /* ---------- Playground attachments (memory only) ---------- */
