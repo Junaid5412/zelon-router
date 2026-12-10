@@ -1250,7 +1250,7 @@ function accountsTable(accounts) {
                 <td data-label="Last used" class="muted">${esc(timeAgo(account.stats.lastUsedAt))}</td>
                 <td data-label="Actions">
                   <div class="actions acct-actions">
-                    <button class="act-btn ${['reauth', 'unverified', 'access_denied'].includes(account.status) ? 'act-relogin needs' : 'act-relogin'}" type="button" data-action="relogin-account" data-id="${esc(account.id)}" title="Sign in again for this account (keeps its settings and stats)">${ICON.refresh}<span>Re-login</span></button>
+                    ${needsRelogin(account) ? `<button class="act-btn act-relogin needs" type="button" data-action="relogin-account" data-id="${esc(account.id)}" title="Session ended — sign in again (keeps settings, stats and chats)">${ICON.refresh}<span>Re-login</span></button>` : ''}
                     <button class="act-btn" type="button" data-action="test-account" data-id="${esc(account.id)}" title="Verify the session and refresh its browser cookies">${ICON.pulse}<span>Test</span></button>
                     <button class="act-btn act-toggle ${account.enabled ? 'is-on' : ''}" type="button" data-action="toggle-account" data-id="${esc(account.id)}" role="switch" aria-checked="${account.enabled ? 'true' : 'false'}" title="${account.enabled ? 'Disable account' : 'Enable account'}">
                       <span class="mini-switch" aria-hidden="true"><i></i></span><span>${account.enabled ? 'On' : 'Off'}</span>
@@ -1282,6 +1282,11 @@ function emptyAccounts() {
       <p>Add a free Claude <code>sessionKey</code> or DeepSeek <code>userToken</code>. The router pools them behind one API.</p>
       <button class="btn primary" data-action="add-account">Add account</button>
     </div>`;
+}
+
+// Re-login is offered only when the session is gone (signed out / expired).
+function needsRelogin(account) {
+  return account.status === 'reauth' || account.status === 'unverified' || Boolean(account.session?.endedAt);
 }
 
 function fmtSpan(ms) {
