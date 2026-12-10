@@ -685,11 +685,17 @@ function healthRow(account) {
         ${avatarHTML(account)}
         <div>
           <strong>${esc(account.name)}</strong>
-          <span>${esc(account.orgName || account.orgId || 'Organization pending')}</span>
+          <span>${esc(
+            account.orgName && account.orgName !== account.name
+              ? account.orgName
+              : `${account.provider === 'deepseek' ? 'DeepSeek' : 'Claude'} account`,
+          )}</span>
         </div>
       </div>
-      ${statusBadge(account)}
-      <span class="health-when">${esc(timeAgo(account.stats.lastUsedAt))}</span>
+      <div class="health-meta">
+        ${statusBadge(account)}
+        <span class="health-when">${esc(timeAgo(account.stats.lastUsedAt))}</span>
+      </div>
     </div>`;
 }
 
@@ -1112,12 +1118,12 @@ function accountsTable(accounts) {
                 </td>
                 <td data-label="Last used" class="muted">${esc(timeAgo(account.stats.lastUsedAt))}</td>
                 <td data-label="Actions">
-                  <div class="actions">
-                    <button class="btn tiny ghost" data-action="test-account" data-id="${esc(account.id)}" title="Verify the session and refresh its browser cookies">Test</button>
-                    <button class="switch" data-action="toggle-account" data-id="${esc(account.id)}" title="${account.enabled ? 'Disable account' : 'Enable account'}" aria-label="${account.enabled ? 'Disable account' : 'Enable account'}">
-                      <span class="${account.enabled ? 'on' : ''}"></span>
+                  <div class="actions acct-actions">
+                    <button class="act-btn" type="button" data-action="test-account" data-id="${esc(account.id)}" title="Verify the session and refresh its browser cookies">${ICON.pulse}<span>Test</span></button>
+                    <button class="act-btn act-toggle ${account.enabled ? 'is-on' : ''}" type="button" data-action="toggle-account" data-id="${esc(account.id)}" role="switch" aria-checked="${account.enabled ? 'true' : 'false'}" title="${account.enabled ? 'Disable account' : 'Enable account'}">
+                      <span class="mini-switch" aria-hidden="true"><i></i></span><span>${account.enabled ? 'On' : 'Off'}</span>
                     </button>
-                    <button class="icon-btn danger" data-action="delete-account" data-id="${esc(account.id)}" title="Remove account" aria-label="Remove account">${ICON.trash}</button>
+                    <button class="act-btn act-danger" type="button" data-action="delete-account" data-id="${esc(account.id)}" title="Remove account" aria-label="Remove account">${ICON.trash}<span>Delete</span></button>
                   </div>
                 </td>
               </tr>`;
@@ -2092,7 +2098,7 @@ function keysTable(keys) {
               <td data-label="Created" class="muted">${esc(timeAgo(key.createdAt))}</td>
               <td data-label="Actions">
                 <div class="actions">
-                  <button class="icon-btn danger" data-action="delete-key" data-id="${esc(key.id)}" title="Revoke key" aria-label="Revoke key">${ICON.trash}</button>
+                  <button class="act-btn act-danger" type="button" data-action="delete-key" data-id="${esc(key.id)}" title="Revoke key" aria-label="Revoke key">${ICON.trash}<span>Revoke</span></button>
                 </div>
               </td>
             </tr>`,
@@ -2268,32 +2274,102 @@ function scheduleChatRender(force = false) {
   }, 60);
 }
 
+// Light, safe formatting for replies: everything is escaped first, then
+// fenced code, inline code, bold, italics, headings and lists are styled.
+function mdFormat(text) {
+  return text
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>');
+}
+
+function mdText(text) {
+  const lines = esc(text).split('\n');
+  let html = '';
+  let list = null;
+  const closeList = () => {
+    if (list) html += `</${list}>`;
+    list = null;
+  };
+  for (const line of lines) {
+    let match = line.match(/^\s*[-*•]\s+(.*)$/);
+    if (match) {
+      if (list !== 'ul') { closeList(); html += '<ul>'; list = 'ul'; }
+      html += `<li>${mdFormat(match[1])}</li>`;
+      continue;
+    }
+    match = line.match(/^\s*\d+[.)]\s+(.*)$/);
+    if (match) {
+      if (list !== 'ol') { closeList(); html += '<ol>'; list = 'ol'; }
+      html += `<li>${mdFormat(match[1])}</li>`;
+      continue;
+    }
+    closeList();
+    match = line.match(/^#{1,4}\s+(.*)$/);
+    if (match) {
+      html += `<h4 class="md-h">${mdFormat(match[1])}</h4>`;
+    } else if (line.trim()) {
+      html += `<p>${mdFormat(line)}</p>`;
+    }
+  }
+  closeList();
+  return html;
+}
+
+function mdLite(text) {
+  return String(text || '')
+    .split('```')
+    .map((part, index) => {
+      if (index % 2 === 0) return mdText(part);
+      const newline = part.indexOf('\n');
+      const lang = newline > -1 ? part.slice(0, newline).trim() : '';
+      const code = (newline > -1 ? part.slice(newline + 1) : part).replace(/\n$/, '');
+      return `<div class="md-code"><div class="md-code-head"><span>${esc(lang || 'code')}</span><button type="button" class="md-copy" data-copy-code>Copy</button></div><pre><code>${esc(code)}</code></pre></div>`;
+    })
+    .join('');
+}
+
+const CHAT_ICON = {
+  copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>',
+  send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>',
+  sliders: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
+  user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
+};
+
 function bubbleHTML(message, index) {
   if (message.role === 'user') {
     return `
       <div class="msg user">
-        <div class="msg-meta">You</div>
         <div class="bubble">${esc(message.content)}</div>
+        <div class="msg-avatar user" aria-hidden="true">${CHAT_ICON.user}</div>
       </div>`;
   }
 
   const streaming = state.chat.busy && index === state.chat.messages.length - 1;
-  const metaBits = [];
-  if (message.account) metaBits.push(`<span class="via">via ${esc(message.account)}</span>`);
-  if (message.model) metaBits.push(`<span class="via">${esc(message.model)}</span>`);
-  if (message.effort) metaBits.push(`<span class="via">${esc(message.effort)} effort</span>`);
-  if (message.reused) metaBits.push('<span class="via">cached chat</span>');
+  const chips = [];
+  if (message.account) chips.push(`<span class="msg-chip">via ${esc(message.account)}</span>`);
+  if (message.model) chips.push(`<span class="msg-chip">${esc(message.model)}</span>`);
+  if (message.effort) chips.push(`<span class="msg-chip">${esc(message.effort)} effort</span>`);
+  if (message.reused) chips.push('<span class="msg-chip">cached chat</span>');
 
   const body = message.content
-    ? esc(message.content)
+    ? (message.error ? esc(message.content) : mdLite(message.content))
     : streaming
       ? '<span class="typing"><i></i><i></i><i></i></span>'
       : '';
 
+  const copy = message.content && !streaming
+    ? `<button type="button" class="msg-copy" data-copy-msg="${index}" aria-label="Copy reply" title="Copy reply">${CHAT_ICON.copy}<span>Copy</span></button>`
+    : '';
+
   return `
-    <div class="msg assistant">
-      <div class="msg-meta">Claude ${metaBits.join('')}</div>
-      <div class="bubble ${message.error ? 'error' : ''}">${body}</div>
+    <div class="msg assistant ${streaming ? 'streaming' : ''}">
+      <div class="msg-avatar bot" aria-hidden="true"><img src="/favicon.svg" width="20" height="20" alt=""></div>
+      <div class="msg-body">
+        <div class="bubble ${message.error ? 'error' : ''}">${body}</div>
+        ${chips.length || copy ? `<div class="msg-foot">${chips.join('')}${copy}</div>` : ''}
+      </div>
     </div>`;
 }
 
@@ -2304,20 +2380,24 @@ function renderChatMessages() {
   if (state.chat.messages.length === 0) {
     wrap.innerHTML = `
       <div class="pg-empty">
-        <div class="pg-empty-mark">${ICON.chat}</div>
-        <h3>Chat with your pool</h3>
-        <p>Each message is routed to the next healthy account. Watch the badge under the reply to see who answered.</p>
-        <div class="suggestions">
-          <button class="chip" data-suggestion="Explain round-robin routing in one sentence.">Explain round-robin</button>
-          <button class="chip" data-suggestion="Write a tiny JavaScript debounce function with a comment.">Write a debounce helper</button>
-          <button class="chip" data-suggestion="Give me three practical uses for an OpenAI-compatible gateway.">Gateway ideas</button>
+        <div class="pg-hero-mark"><img src="/favicon.svg" width="34" height="34" alt=""></div>
+        <h3>How can I help today?</h3>
+        <p>Every message goes to the next healthy account in your pool. The tag under each reply shows who answered.</p>
+        <div class="pg-suggest-grid">
+          <button class="pg-suggest" type="button" data-suggestion="Explain round-robin routing in one sentence."><strong>Explain routing</strong><span>Round-robin in one sentence</span></button>
+          <button class="pg-suggest" type="button" data-suggestion="Write a tiny JavaScript debounce function with a comment."><strong>Write code</strong><span>A small debounce helper</span></button>
+          <button class="pg-suggest" type="button" data-suggestion="Give me three practical uses for an OpenAI-compatible gateway."><strong>Get ideas</strong><span>Uses for an API gateway</span></button>
+          <button class="pg-suggest" type="button" data-suggestion="Summarise the benefits of rotating requests across several accounts, as a short bullet list."><strong>Summarise</strong><span>Why rotate accounts</span></button>
         </div>
       </div>`;
     return;
   }
 
+  const nearBottom = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 140;
+  const grew = wrap.dataset.count !== String(state.chat.messages.length);
   wrap.innerHTML = state.chat.messages.map(bubbleHTML).join('');
-  wrap.scrollTop = wrap.scrollHeight;
+  wrap.dataset.count = String(state.chat.messages.length);
+  if (nearBottom || grew) wrap.scrollTop = wrap.scrollHeight;
 }
 
 function autoResize(element) {
@@ -2330,7 +2410,9 @@ function updateSendState() {
   const button = $('#pgSend');
   if (!button) return;
   button.disabled = state.chat.busy;
-  button.textContent = state.chat.busy ? 'Streaming…' : 'Send';
+  button.classList.toggle('busy', state.chat.busy);
+  button.setAttribute('aria-label', state.chat.busy ? 'Replying…' : 'Send message');
+  button.innerHTML = state.chat.busy ? '<span class="send-spin"></span>' : CHAT_ICON.send;
 }
 
 function parseClientEvent(block) {
@@ -2441,7 +2523,7 @@ async function sendChat() {
       assistant.content = 'Claude returned an empty response.';
       assistant.error = true;
     }
-    if (route) route.textContent = 'Ready · requests rotate across your pool';
+    if (route) route.textContent = 'Ready · rotates across your pool';
   } catch (error) {
     assistant.error = true;
     assistant.content = assistant.content
@@ -2551,32 +2633,37 @@ function renderPlayground() {
            </div>`
         : ''
     }
-    <div class="card playground">
+    <div class="card playground pg-v2">
       <div class="pg-toolbar">
-        <label class="inline-field">
-          <span>Model</span>
-          <select id="pgModel">${options}</select>
-        </label>
-        <label class="inline-field">
-          <span>Effort</span>
-          <select id="pgEffort">${effortOptions}</select>
-        </label>
-        <button class="btn tiny ghost" id="pgSystemToggle" type="button">${state.chat.showSystem ? 'Hide system prompt' : 'System prompt'}</button>
-        <span class="toolbar-spacer"></span>
-        <button class="btn tiny ghost" data-action="clear-chat" type="button">Clear chat</button>
+        <div class="pg-title">
+          <span class="pg-title-mark"><img src="/favicon.svg" width="18" height="18" alt=""></span>
+          <div><strong>Zelon Chat</strong><span id="pgRoute">${state.chat.busy ? 'Replying…' : 'Ready · rotates across your pool'}</span></div>
+        </div>
+        <div class="pg-controls">
+          <label class="pg-select" title="Model">
+            <span>Model</span>
+            <select id="pgModel" aria-label="Model">${options}</select>
+          </label>
+          <label class="pg-select" title="Effort">
+            <span>Effort</span>
+            <select id="pgEffort" aria-label="Effort">${effortOptions}</select>
+          </label>
+          <button class="pg-icon-btn ${state.chat.showSystem ? 'on' : ''}" id="pgSystemToggle" type="button" aria-label="System prompt" title="System prompt">${CHAT_ICON.sliders}</button>
+          <button class="pg-icon-btn" data-action="clear-chat" type="button" aria-label="Clear chat" title="Clear chat">${CHAT_ICON.trash}</button>
+        </div>
       </div>
       <div id="pgSystemWrap" class="pg-system ${state.chat.showSystem ? '' : 'hidden'}">
-        <textarea id="pgSystem" rows="3" placeholder="Optional system instructions…">${esc(state.chat.system)}</textarea>
+        <label for="pgSystem">System prompt</label>
+        <textarea id="pgSystem" rows="3" placeholder="Optional instructions for every reply…">${esc(state.chat.system)}</textarea>
       </div>
       <div id="pgMessages" class="pg-messages"></div>
       <form id="pgForm" class="pg-composer">
-        <textarea id="pgInput" rows="1" placeholder="Ask anything — Enter to send, Shift+Enter for a new line"></textarea>
-        <button class="btn primary send-btn" type="submit" id="pgSend" ${state.chat.busy ? 'disabled' : ''}>${state.chat.busy ? 'Streaming…' : 'Send'}</button>
+        <div class="pg-input-shell">
+          <textarea id="pgInput" rows="1" placeholder="Message Zelon Chat…" aria-label="Message"></textarea>
+          <button class="send-btn" type="submit" id="pgSend" aria-label="Send message" ${state.chat.busy ? 'disabled' : ''}>${CHAT_ICON.send}</button>
+        </div>
+        <div class="pg-hint"><kbd>Enter</kbd> to send · <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line</div>
       </form>
-      <div class="pg-foot">
-        <span class="live-dot small"></span>
-        <span id="pgRoute">${state.chat.busy ? 'Streaming…' : 'Ready · requests rotate across your pool'}</span>
-      </div>
     </div>
   `;
 
@@ -3158,6 +3245,20 @@ function bindGlobalEvents() {
     const goto = target.closest('[data-goto]');
     if (goto) {
       navigate(goto.dataset.goto);
+      return;
+    }
+
+    const copyMsg = target.closest('[data-copy-msg]');
+    if (copyMsg) {
+      const message = state.chat.messages[Number(copyMsg.dataset.copyMsg)];
+      if (message?.content) copyText(message.content);
+      return;
+    }
+
+    const copyCode = target.closest('[data-copy-code]');
+    if (copyCode) {
+      const code = copyCode.closest('.md-code')?.querySelector('code')?.textContent;
+      if (code) copyText(code);
       return;
     }
 
