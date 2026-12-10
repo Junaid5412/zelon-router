@@ -70,3 +70,24 @@ test('tool instructions include every tool; DeepSeek gets a compact version', ()
   assert.ok(compact.length < full.length / 2);
   assert.equal(toolInstructions(specs, { mode: 'none' }), '');
 });
+
+test('parses DeepSeek DSML tool calls and maps shell to the client tool', () => {
+  const raw = 'Creating it.\n<｜DSML｜function_calls>\n<｜DSML｜invoke name="shell">\n<｜DSML｜parameter name="command" string="true">mkdir "C:\\x"</｜DSML｜parameter>\n<｜DSML｜parameter name="timeout" string="false">30</｜DSML｜parameter>\n</｜DSML｜invoke>\n</｜DSML｜function_calls>';
+  const out = parseToolCalls(raw, new Set(['Bash', 'Read']));
+  assert.equal(out.text, 'Creating it.');
+  assert.equal(out.calls.length, 1);
+  assert.equal(out.calls[0].name, 'Bash');
+  assert.deepEqual(out.calls[0].arguments, { command: 'mkdir "C:\\x"', timeout: 30 });
+});
+
+test('parses DeepSeek native tool tokens and never streams them', () => {
+  const raw = 'Sure<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>Read\n```json\n{"file_path":"a.js"}\n```<｜tool▁call▁end｜><｜tool▁calls▁end｜>';
+  const stream = new ToolCallStream(new Set(['Read']));
+  let text = '';
+  for (let i = 0; i < raw.length; i += 2) text += stream.push(raw.slice(i, i + 2));
+  const end = stream.end();
+  text += end.text;
+  assert.equal(text, 'Sure');
+  assert.equal(end.calls[0].name, 'Read');
+  assert.deepEqual(end.calls[0].arguments, { file_path: 'a.js' });
+});
