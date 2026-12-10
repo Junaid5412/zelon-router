@@ -3,7 +3,7 @@
   "name": "Zelon Router Capture",
   "version": "1.2.0",
   "description": "Send a logged-in Claude, DeepSeek, Z.ai, Qwen, or ChatGPT session to your Zelon Router.",
-  "permissions": ["cookies", "storage", "scripting"],
+  "permissions": ["cookies", "storage", "scripting", "browsingData"],
   "host_permissions": [
     "https://claude.ai/*",
     "https://chat.deepseek.com/*",
