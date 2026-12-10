@@ -5098,3 +5098,69 @@ td[data-label="Actions"] .actions {
 .test-org-caps{display:flex;flex-wrap:wrap;gap:6px}
 .test-body .usage-account{margin:0}
 @media (max-width:640px){.test-body{padding:14px 16px 8px}.test-title{font-size:17px !important}}
+
+/* ---------- Playground attachments ---------- */
+.pg-v2 .pg-composer { position: relative; }
+.pg-input-shell { flex-direction: column; align-items: stretch; gap: 0; padding: 7px 7px 7px 8px; }
+.pg-input-row { display: flex; align-items: flex-end; gap: 6px; }
+.pg-attach {
+  display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0;
+  border: 0; border-radius: 12px; background: transparent; color: var(--z-text-2, #aab3c5); cursor: pointer;
+  transition: background .15s, color .15s;
+}
+.pg-attach svg { width: 20px; height: 20px; }
+.pg-attach:hover { background: rgba(255,255,255,.06); color: #75edce; }
+.pg-files { display: none; gap: 8px; padding: 4px 2px 8px 6px; overflow-x: auto; scrollbar-width: thin; }
+.pg-files.has-files { display: flex; }
+.pg-file {
+  position: relative; display: flex; align-items: center; gap: 9px; flex-shrink: 0;
+  max-width: 230px; padding: 6px 30px 6px 6px; border-radius: 12px;
+  border: 1px solid var(--z-stroke-2, rgba(255,255,255,.1)); background: rgba(255,255,255,.04);
+}
+.pg-file img { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; flex-shrink: 0; }
+.pg-file-icon {
+  position: relative; display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0;
+  border-radius: 8px; background: linear-gradient(135deg, rgba(56,189,248,.18), rgba(139,92,246,.18)); color: #9fd8ff;
+}
+.pg-file-icon svg { width: 20px; height: 20px; }
+.pg-file-icon em { position: absolute; bottom: 2px; font-style: normal; font-size: 8px; font-weight: 700; letter-spacing: .04em; color: #dfe7f5; }
+.pg-file-meta { display: flex; flex-direction: column; min-width: 0; }
+.pg-file-meta strong { font-size: 12.5px; font-weight: 600; color: var(--z-text, #e8ecf5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
+.pg-file-meta small { font-size: 11px; color: var(--z-text-3, #7d879b); }
+.pg-file-x {
+  position: absolute; top: 50%; right: 6px; transform: translateY(-50%);
+  display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%;
+  background: rgba(255,255,255,.1); color: #fff; cursor: pointer;
+}
+.pg-file-x svg { width: 11px; height: 11px; }
+.pg-file-x:hover { background: rgba(255,95,109,.85); }
+.pg-secure { display: inline-flex; align-items: center; gap: 4px; }
+.pg-secure svg { width: 11px; height: 11px; }
+
+/* Sent files inside the user's message */
+.msg-user-col { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: min(620px, 82%); min-width: 0; }
+.pg-v2 .msg-user-col .bubble { max-width: 100%; }
+.msg-files { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.msg-files .pg-file { padding-right: 10px; background: rgba(56,189,248,.08); border-color: rgba(56,189,248,.25); }
+.msg-files .pg-file.image { padding: 4px; }
+.msg-files .pg-file.image img { width: 132px; height: 132px; border-radius: 10px; }
+.msg-files .pg-file.image .pg-file-meta { display: none; }
+
+/* Drag & drop overlay */
+.pg-drop {
+  position: absolute; inset: 6px 10px; z-index: 3; display: none; place-items: center;
+  border: 2px dashed rgba(117,237,206,.7); border-radius: 18px; background: rgba(6,12,20,.88);
+  color: #75edce; font-weight: 600; font-size: 14px; pointer-events: none;
+}
+.pg-drop span { display: inline-flex; align-items: center; gap: 8px; }
+.pg-drop svg { width: 18px; height: 18px; }
+.playground.dragging .pg-drop { display: grid; }
+
+@media (max-width: 700px) {
+  .pg-hint { display: block; }
+  .pg-hint .pg-keys { display: none; }
+  .pg-hint { font-size: 10.5px; }
+  .msg-user-col { max-width: 86%; }
+  .msg-files .pg-file.image img { width: 110px; height: 110px; }
+  .pg-attach { width: 38px; height: 38px; }
+}

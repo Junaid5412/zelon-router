@@ -84,6 +84,9 @@ const state = {
     sessionId: localStorage.getItem('zr_pg_session') || '',
     system: localStorage.getItem('zr_pg_system') || '',
     showSystem: false,
+    // Files waiting to be sent. Kept only in this tab's memory: never saved to
+    // localStorage or disk, and wiped when the page is closed or chat cleared.
+    pending: [],
   },
 };
 
@@ -2339,6 +2342,10 @@ function mdLite(text) {
 }
 
 const CHAT_ICON = {
+  clip: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m21.4 11.6-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8"/></svg>',
+  file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>',
+  x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
   copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>',
   send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>',
   sliders: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>',
@@ -2348,9 +2355,12 @@ const CHAT_ICON = {
 
 function bubbleHTML(message, index) {
   if (message.role === 'user') {
+    const files = (message.files || []).length
+      ? `<div class="msg-files">${message.files.map((file) => fileChipHTML(file, false)).join('')}</div>`
+      : '';
     return `
       <div class="msg user">
-        <div class="bubble">${esc(message.content)}</div>
+        <div class="msg-user-col">${files}${message.content ? `<div class="bubble">${esc(message.content)}</div>` : ''}</div>
         <div class="msg-avatar user" aria-hidden="true">${CHAT_ICON.user}</div>
       </div>`;
   }
@@ -2443,16 +2453,30 @@ async function sendChat() {
   if (state.chat.busy) return;
   const input = $('#pgInput');
   if (!input) return;
-  const text = input.value.trim();
-  if (!text) return;
+  const files = state.chat.pending;
+  let text = input.value.trim();
+  if (!text && files.length === 0) return;
+  if (!text) text = files.length === 1 ? 'Please look at the attached file.' : 'Please look at the attached files.';
 
+  // Files are re-sent with their message each turn so the reply keeps their
+  // context; the router uses a throwaway chat for them and deletes it after.
+  const toWire = (list) =>
+    (list || [])
+      .filter((file) => file.data)
+      .map((file) => ({ name: `file.${file.ext}`, data: file.data }));
   const history = state.chat.messages
-    .filter((message) => message.content)
-    .map((message) => ({ role: message.role, content: message.content }));
-  history.push({ role: 'user', content: text });
+    .filter((message) => message.content || (message.files || []).length)
+    .map((message) => {
+      const item = { role: message.role, content: message.content };
+      if (message.role === 'user' && (message.files || []).length) item.attachments = toWire(message.files);
+      return item;
+    });
+  history.push({ role: 'user', content: text, ...(files.length ? { attachments: toWire(files) } : {}) });
 
   state.chat.busy = true;
-  state.chat.messages.push({ role: 'user', content: text });
+  state.chat.messages.push({ role: 'user', content: text, files: [...files] });
+  state.chat.pending = [];
+  renderPendingFiles();
   const assistant = {
     role: 'assistant',
     content: '',
@@ -2667,11 +2691,17 @@ function renderPlayground() {
       </div>
       <div id="pgMessages" class="pg-messages"></div>
       <form id="pgForm" class="pg-composer">
+        <div class="pg-drop" id="pgDrop" aria-hidden="true"><span>${CHAT_ICON.clip} Drop files to attach</span></div>
         <div class="pg-input-shell">
-          <textarea id="pgInput" rows="1" placeholder="Message Zelon Chat…" aria-label="Message"></textarea>
-          <button class="send-btn" type="submit" id="pgSend" aria-label="Send message" ${state.chat.busy ? 'disabled' : ''}>${CHAT_ICON.send}</button>
+          <div class="pg-files" id="pgFiles"></div>
+          <div class="pg-input-row">
+            <button class="pg-attach" type="button" id="pgAttach" aria-label="Attach image or file" title="Attach image or file">${CHAT_ICON.clip}</button>
+            <input type="file" id="pgFileInput" multiple hidden accept="${PG_ACCEPT}">
+            <textarea id="pgInput" rows="1" placeholder="Message Zelon Chat…" aria-label="Message"></textarea>
+            <button class="send-btn" type="submit" id="pgSend" aria-label="Send message" ${state.chat.busy ? 'disabled' : ''}>${CHAT_ICON.send}</button>
+          </div>
         </div>
-        <div class="pg-hint"><kbd>Enter</kbd> to send · <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line</div>
+        <div class="pg-hint"><span class="pg-keys"><kbd>Enter</kbd> to send · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line · </span><span class="pg-secure">${CHAT_ICON.lock} Files stay in this tab only and are wiped when it closes</span></div>
       </form>
     </div>
   `;
@@ -2722,9 +2752,182 @@ function renderPlayground() {
     sendChat();
   });
 
+  const fileInput = $('#pgFileInput');
+  $('#pgAttach').addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', () => {
+    addPendingFiles(fileInput.files);
+    fileInput.value = '';
+  });
+  input.addEventListener('paste', (event) => {
+    const files = [...(event.clipboardData?.files || [])];
+    if (files.length) {
+      event.preventDefault();
+      addPendingFiles(files);
+    }
+  });
+  const card = form.closest('.playground');
+  let dragDepth = 0;
+  card.addEventListener('dragenter', (event) => {
+    if (![...(event.dataTransfer?.types || [])].includes('Files')) return;
+    event.preventDefault();
+    dragDepth += 1;
+    card.classList.add('dragging');
+  });
+  card.addEventListener('dragover', (event) => {
+    if ([...(event.dataTransfer?.types || [])].includes('Files')) event.preventDefault();
+  });
+  card.addEventListener('dragleave', () => {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth) card.classList.remove('dragging');
+  });
+  card.addEventListener('drop', (event) => {
+    event.preventDefault();
+    dragDepth = 0;
+    card.classList.remove('dragging');
+    addPendingFiles(event.dataTransfer?.files || []);
+  });
+  $('#pgFiles').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-remove-file]');
+    if (!button) return;
+    removePendingFile(button.dataset.removeFile);
+  });
+
+  renderPendingFiles();
   renderChatMessages();
   updateSendState();
 }
+
+/* ---------- Playground attachments (memory only) ---------- */
+
+const PG_IMAGE_EXT = ['png', 'jpg', 'jpeg', 'gif', 'webp'];
+const PG_TEXT_EXT = ['txt', 'md', 'csv', 'json', 'js', 'ts', 'py', 'html', 'css', 'xml', 'yaml', 'yml', 'log', 'sql', 'php'];
+const PG_ALLOWED_EXT = new Set([...PG_IMAGE_EXT, 'pdf', ...PG_TEXT_EXT]);
+const PG_ACCEPT = [...PG_ALLOWED_EXT].map((ext) => `.${ext}`).join(',');
+const PG_MAX_FILES = 5;
+const PG_MAX_FILE = 10 * 1024 * 1024;
+const PG_MAX_TOTAL = 25 * 1024 * 1024;
+
+function formatBytes(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function chatFiles() {
+  return [
+    ...state.chat.messages.flatMap((message) => message.files || []),
+    ...state.chat.pending,
+  ];
+}
+
+function readAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '');
+    reader.onerror = () => reject(new Error('Could not read the file.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function randomId() {
+  try {
+    return crypto.randomUUID().slice(0, 12);
+  } catch {
+    return Math.random().toString(36).slice(2, 14);
+  }
+}
+
+async function addPendingFiles(fileList) {
+  const files = [...(fileList || [])];
+  for (const file of files) {
+    const ext = String(file.name || '').split('.').pop().toLowerCase();
+    const existing = chatFiles();
+    if (!PG_ALLOWED_EXT.has(ext)) {
+      toast(`${file.name}: this file type is not allowed.`, 'error');
+      continue;
+    }
+    if (existing.length >= PG_MAX_FILES) {
+      toast(`You can attach up to ${PG_MAX_FILES} files per chat. Clear the chat to start fresh.`, 'error');
+      break;
+    }
+    if (file.size > PG_MAX_FILE) {
+      toast(`${file.name} is larger than 10 MB.`, 'error');
+      continue;
+    }
+    const total = existing.reduce((sum, item) => sum + item.size, 0);
+    if (total + file.size > PG_MAX_TOTAL) {
+      toast('Attachments in this chat would exceed 25 MB.', 'error');
+      continue;
+    }
+    try {
+      const data = await readAsBase64(file);
+      const image = PG_IMAGE_EXT.includes(ext);
+      state.chat.pending.push({
+        id: randomId(),
+        // Original name is shown here only; the server receives a random temp name.
+        label: String(file.name || `file.${ext}`).slice(0, 80),
+        ext: ext === 'jpeg' ? 'jpg' : ext,
+        size: file.size,
+        kind: image ? 'image' : 'file',
+        preview: image ? URL.createObjectURL(file) : '',
+        data,
+      });
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  }
+  renderPendingFiles();
+}
+
+function releaseFile(file) {
+  if (file?.preview) {
+    try {
+      URL.revokeObjectURL(file.preview);
+    } catch {
+      // Ignore.
+    }
+  }
+  if (file) {
+    file.data = '';
+    file.preview = '';
+  }
+}
+
+function removePendingFile(id) {
+  const index = state.chat.pending.findIndex((file) => file.id === id);
+  if (index < 0) return;
+  releaseFile(state.chat.pending[index]);
+  state.chat.pending.splice(index, 1);
+  renderPendingFiles();
+}
+
+// Wipe every attached file (pending and already sent) from memory.
+function wipeChatFiles() {
+  for (const file of state.chat.pending) releaseFile(file);
+  for (const message of state.chat.messages) for (const file of message.files || []) releaseFile(file);
+  state.chat.pending = [];
+}
+
+function fileChipHTML(file, removable) {
+  const thumb = file.kind === 'image' && file.preview
+    ? `<img src="${esc(file.preview)}" alt="">`
+    : `<span class="pg-file-icon">${CHAT_ICON.file}<em>${esc(file.ext.toUpperCase())}</em></span>`;
+  return `
+    <div class="pg-file ${file.kind}">
+      ${thumb}
+      <span class="pg-file-meta"><strong title="${esc(file.label)}">${esc(file.label)}</strong><small>${formatBytes(file.size)}</small></span>
+      ${removable ? `<button type="button" class="pg-file-x" data-remove-file="${esc(file.id)}" aria-label="Remove ${esc(file.label)}">${CHAT_ICON.x}</button>` : ''}
+    </div>`;
+}
+
+function renderPendingFiles() {
+  const host = $('#pgFiles');
+  if (!host) return;
+  host.innerHTML = state.chat.pending.map((file) => fileChipHTML(file, true)).join('');
+  host.classList.toggle('has-files', state.chat.pending.length > 0);
+}
+
+window.addEventListener('pagehide', wipeChatFiles);
 
 /* ------------------------------------------------------------
    Logs & settings
@@ -3131,6 +3334,8 @@ async function handleAction(action, button) {
       renderLogs();
       return;
     case 'clear-chat':
+      wipeChatFiles();
+      renderPendingFiles();
       state.chat.messages = [];
       state.chat.sessionId = newChatSessionId();
       localStorage.setItem('zr_pg_session', state.chat.sessionId);
