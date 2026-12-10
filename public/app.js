@@ -1240,6 +1240,7 @@ function accountsTable(accounts) {
                 <td data-label="Status">
                   ${statusBadge(account)}
                   <div class="mini-model">${account.model ? esc(account.model) : 'pool default'}</div>
+                  ${sessionLine(account)}
                 </td>
                 <td data-label="Requests" class="mono">${fmtNum(account.stats.requests)}</td>
                 <td data-label="Success" class="mono">${rate}%</td>
@@ -1249,6 +1250,7 @@ function accountsTable(accounts) {
                 <td data-label="Last used" class="muted">${esc(timeAgo(account.stats.lastUsedAt))}</td>
                 <td data-label="Actions">
                   <div class="actions acct-actions">
+                    <button class="act-btn ${['reauth', 'unverified', 'access_denied'].includes(account.status) ? 'act-relogin needs' : 'act-relogin'}" type="button" data-action="relogin-account" data-id="${esc(account.id)}" title="Sign in again for this account (keeps its settings and stats)">${ICON.refresh}<span>Re-login</span></button>
                     <button class="act-btn" type="button" data-action="test-account" data-id="${esc(account.id)}" title="Verify the session and refresh its browser cookies">${ICON.pulse}<span>Test</span></button>
                     <button class="act-btn act-toggle ${account.enabled ? 'is-on' : ''}" type="button" data-action="toggle-account" data-id="${esc(account.id)}" role="switch" aria-checked="${account.enabled ? 'true' : 'false'}" title="${account.enabled ? 'Disable account' : 'Enable account'}">
                       <span class="mini-switch" aria-hidden="true"><i></i></span><span>${account.enabled ? 'On' : 'Off'}</span>
@@ -1280,6 +1282,43 @@ function emptyAccounts() {
       <p>Add a free Claude <code>sessionKey</code> or DeepSeek <code>userToken</code>. The router pools them behind one API.</p>
       <button class="btn primary" data-action="add-account">Add account</button>
     </div>`;
+}
+
+function fmtSpan(ms) {
+  const m = Math.max(0, Math.round(Number(ms) / 60000));
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `${h}h ${m % 60}m`;
+  const d = Math.floor(h / 24);
+  return `${d}d ${h % 24}h`;
+}
+
+// Session age / cookie expiry / how long past sessions lasted.
+function sessionLine(account) {
+  const session = account.session || {};
+  const now = Date.now();
+  const parts = [];
+  const tips = [];
+  if (session.endedAt && session.startedAt) {
+    parts.push(`lasted ${fmtSpan(session.endedAt - session.startedAt)}${session.estimatedStart ? '+' : ''}`);
+    tips.push(`Session ended ${new Date(session.endedAt).toLocaleString()} (signed in ${new Date(session.startedAt).toLocaleString()}${session.estimatedStart ? ', or earlier' : ''}).`);
+  } else if (session.startedAt) {
+    parts.push(`age ${fmtSpan(now - session.startedAt)}${session.estimatedStart ? '+' : ''}`);
+    tips.push(`Signed in ${new Date(session.startedAt).toLocaleString()}${session.estimatedStart ? ' or earlier (added before session tracking)' : ''}.`);
+  }
+  if (session.expiresAt) {
+    const left = session.expiresAt - now;
+    parts.push(left > 0 ? `cookie ends in ${fmtSpan(left)}` : 'cookie expired');
+    tips.push(`Cookie expiry date: ${new Date(session.expiresAt).toLocaleString()}. The provider can still end a session earlier.`);
+  } else {
+    tips.push(account.provider === 'deepseek'
+      ? 'DeepSeek tokens carry no expiry date; DeepSeek can end them at any time.'
+      : 'Expiry date not seen yet — it is read at sign-in / re-login, or when Claude refreshes the cookie.');
+  }
+  const past = (session.lifetimes || []).filter((item) => item.ms > 0);
+  if (past.length) tips.push(`Past sessions lasted: ${past.map((item) => fmtSpan(item.ms) + (item.estimated ? '+' : '')).join(', ')}.`);
+  if (!parts.length) return '';
+  return `<div class="mini-session ${session.endedAt ? 'ended' : ''}" title="${esc(tips.join(' '))}">⏱ ${esc(parts.join(' · '))}</div>`;
 }
 
 function renderAccounts() {
@@ -1682,6 +1721,7 @@ function openAddAccount() {
         <option value="deepseek">DeepSeek · chat.deepseek.com</option>
       </select>
     </label>
+    ${savedLoginFieldsHTML({ idPrefix: 'al' })}
     <div class="login-options">
       <div class="login-option featured">
         <h3>Sign in with browser</h3>
@@ -1783,10 +1823,18 @@ function openAddAccount() {
         syncProvider();
 
         if (openBrowserWindowBtn) {
-          openBrowserWindowBtn.addEventListener('click', () => {
+          const readAddLogin = wireSavedLoginFields(root, 'al');
+          openBrowserWindowBtn.addEventListener('click', async () => {
             const name = $('#addAccountForm [name="name"]', root)?.value || '';
+            openBrowserWindowBtn.disabled = true;
+            let fill = '';
+            try {
+              fill = await autofillTicket(readAddLogin());
+            } catch (error) {
+              toast(error.message, 'error');
+            }
             close();
-            openSignin(name, provider);
+            openSignin(name, provider, fill);
           });
         }
         form.addEventListener('submit', async (event) => {
@@ -1901,6 +1949,7 @@ function openBrowserLoginOptions(prefillName = '') {
         <option value="deepseek">DeepSeek · chat.deepseek.com</option>
       </select>
     </label>
+    ${savedLoginFieldsHTML({ idPrefix: 'al' })}
     <div class="login-options">
       <div class="login-option featured">
         <h3>${featuredTitle}</h3>
@@ -1938,24 +1987,141 @@ function openBrowserLoginOptions(prefillName = '') {
       wide: true,
       onMount({ root, close }) {
         const providerSelect = $('#loginProvider', root);
-        $('#openRemoteLogin', root).addEventListener('click', () => {
+        const readLogin = wireSavedLoginFields(root, 'al');
+        $('#openRemoteLogin', root).addEventListener('click', async () => {
           const provider = providerSelect.value === 'deepseek' ? 'deepseek' : 'claude';
+          let fill = '';
+          try {
+            fill = await autofillTicket(readLogin());
+          } catch (error) {
+            toast(error.message, 'error');
+          }
           close();
-          openRemoteLoginTab(prefillName, provider);
+          openRemoteLoginTab(prefillName, provider, '', fill);
         });
-        $('#openBrowserWindow', root).addEventListener('click', () => {
+        $('#openBrowserWindow', root).addEventListener('click', async (event) => {
           const provider = providerSelect.value === 'deepseek' ? 'deepseek' : 'claude';
+          event.currentTarget.disabled = true;
+          let fill = '';
+          try {
+            fill = await autofillTicket(readLogin());
+          } catch (error) {
+            toast(error.message, 'error');
+          }
           close();
-          openSignin(prefillName, provider);
+          openSignin(prefillName, provider, fill);
         });
       },
     },
   );
 }
 
-function openRemoteLoginTab(prefillName = '', provider = 'claude') {
+function savedLoginFieldsHTML({ email = '', hasPassword = false, idPrefix = 'sl' } = {}) {
+  return `
+    <div class="saved-login">
+      <div class="saved-login-head">
+        <strong>Saved login <span class="muted">(optional)</span></strong>
+        <small>Fills the sign-in form for you. You still solve the captcha / OTP.</small>
+      </div>
+      <div class="saved-login-grid">
+        <label class="field"><span>Email</span>
+          <input id="${idPrefix}Email" type="email" autocomplete="off" spellcheck="false" placeholder="name@example.com" value="${esc(email)}">
+        </label>
+        <label class="field"><span>Password</span>
+          <div class="pw-wrap">
+            <input id="${idPrefix}Password" type="password" autocomplete="new-password" placeholder="${hasPassword ? '•••••••• saved — leave empty to keep' : 'Account password'}">
+            <button class="btn ghost small" type="button" id="${idPrefix}Eye" aria-label="Show password">Show</button>
+          </div>
+        </label>
+      </div>
+      <div class="saved-login-foot">
+        <label class="check"><input id="${idPrefix}Save" type="checkbox" checked> <span>Save for next time (encrypted on the router)</span></label>
+        ${hasPassword ? `<button class="btn ghost small" type="button" id="${idPrefix}Forget">Forget saved password</button>` : ''}
+      </div>
+    </div>`;
+}
+
+function wireSavedLoginFields(root, idPrefix = 'sl') {
+  const eye = $(`#${idPrefix}Eye`, root);
+  const pw = $(`#${idPrefix}Password`, root);
+  eye?.addEventListener('click', () => {
+    const show = pw.type === 'password';
+    pw.type = show ? 'text' : 'password';
+    eye.textContent = show ? 'Hide' : 'Show';
+  });
+  return () => ({
+    email: $(`#${idPrefix}Email`, root)?.value.trim() || '',
+    password: pw?.value || '',
+    save: Boolean($(`#${idPrefix}Save`, root)?.checked),
+  });
+}
+
+async function autofillTicket(details) {
+  if (!details || (!details.email && !details.password)) return '';
+  const result = await api('/api/login/autofill', { method: 'POST', body: details });
+  return result.id;
+}
+
+function openReloginModal(account) {
+  const provider = account.provider === 'deepseek' ? 'deepseek' : 'claude';
+  const email = account.loginEmail || '';
+  openModal(
+    `
+    <div class="modal-head">
+      <div>
+        <h2>Re-login</h2>
+        <p>${esc(account.name)} · ${provider === 'deepseek' ? 'DeepSeek' : 'Claude'}. Only the session is refreshed — settings, stats and chats stay.</p>
+      </div>
+      <button class="icon-btn" data-close aria-label="Close">${ICON.close}</button>
+    </div>
+    ${savedLoginFieldsHTML({ email, hasPassword: account.hasPassword, idPrefix: 'rl' })}
+    <div class="modal-actions">
+      <button class="btn ghost" type="button" data-close>Cancel</button>
+      <button class="btn primary" type="button" id="rlStart">${ICON.refresh}<span>Start re-login</span></button>
+    </div>`,
+    {
+      onMount({ root, close }) {
+        const read = wireSavedLoginFields(root, 'rl');
+        $('#rlForget', root)?.addEventListener('click', async (event) => {
+          const button = event.currentTarget;
+          button.disabled = true;
+          try {
+            await api(`/api/accounts/${encodeURIComponent(account.id)}`, { method: 'PATCH', body: { clearPassword: true } });
+            toast('Saved password removed.', 'success');
+            await refresh();
+            close();
+          } catch (error) {
+            toast(error.message, 'error');
+            button.disabled = false;
+          }
+        });
+        $('#rlStart', root).addEventListener('click', async (event) => {
+          const button = event.currentTarget;
+          button.disabled = true;
+          const details = read();
+          try {
+            // Saved details are used by the router itself; only new ones need a ticket.
+            const changed = (details.email && details.email !== (account.loginEmail || '')) || details.password;
+            const fill = changed ? await autofillTicket(details) : '';
+            close();
+            if (isRemoteDashboard()) openRemoteLoginTab(account.name, provider, account.id, fill);
+            else startBrowserLoginFlow(account.name, provider, account.id, fill);
+          } catch (error) {
+            toast(error.message, 'error');
+            button.disabled = false;
+          }
+        });
+      },
+    },
+  );
+}
+
+function openRemoteLoginTab(prefillName = '', provider = 'claude', accountId = '', autofillId = '') {
   const params = new URLSearchParams();
   if (String(prefillName).trim()) params.set('name', String(prefillName).trim());
+  if (accountId) params.set('account', accountId);
+  // An id for one-time sign-in details kept on the server, never the details themselves.
+  if (autofillId) params.set('fill', autofillId);
   params.set('provider', provider === 'deepseek' ? 'deepseek' : 'claude');
   params.set('compact', '1');
   const url = `/remote-login.html?${params.toString()}`;
@@ -1989,16 +2155,16 @@ function isRemoteDashboard() {
 // on the same machine as the router (local), or a compact live sign-in popup
 // window when the router is headless (VPS / Docker) where a native window is
 // invisible.
-function openSignin(prefillName = '', provider = 'claude') {
+function openSignin(prefillName = '', provider = 'claude', autofillId = '') {
   if (isRemoteDashboard()) {
-    openRemoteLoginTab(prefillName, provider);
+    openRemoteLoginTab(prefillName, provider, '', autofillId);
     toast('Router is headless — opening the compact sign-in window.', 'info');
     return;
   }
-  startBrowserLoginFlow(prefillName, provider);
+  startBrowserLoginFlow(prefillName, provider, '', autofillId);
 }
 
-function startBrowserLoginFlow(prefillName = '', provider = 'claude') {
+function startBrowserLoginFlow(prefillName = '', provider = 'claude', accountId = '', autofillId = '') {
   const label = providerName(provider);
   let loginId = null;
   let poller = null;
@@ -2129,7 +2295,7 @@ function startBrowserLoginFlow(prefillName = '', provider = 'claude') {
           try {
             const result = await api('/api/login/browser', {
               method: 'POST',
-              body: { name: prefillName, provider },
+              body: { name: prefillName, provider, ...(accountId ? { accountId } : {}), ...(autofillId ? { autofillId } : {}) },
             });
             loginId = result.login.id;
 
@@ -4238,6 +4404,12 @@ async function handleAction(action, button) {
         button.classList.remove('loading');
         button.disabled = false;
       }
+      return;
+    }
+    case 'relogin-account': {
+      const account = state.data.accounts.find((item) => item.id === button.dataset.id);
+      if (!account) return;
+      openReloginModal(account);
       return;
     }
     case 'test-account': {

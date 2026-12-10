@@ -20,10 +20,13 @@ const provider =
 const providerLabel = provider === 'deepseek' ? 'DeepSeek' : 'Claude';
 // When opened as the compact VPS popup window, render a small centered card.
 const compact = new URLSearchParams(location.search).get('compact') === '1';
+// Re-login of an existing account (only its session is refreshed).
+const reloginAccountId = new URLSearchParams(location.search).get('account') || '';
+const autofillId = new URLSearchParams(location.search).get('fill') || '';
 if (compact) document.getElementById('remotePage')?.classList.add('compact');
 const phone = window.matchMedia('(max-width: 700px)').matches;
 const titleEl = document.getElementById('remoteTitle');
-if (titleEl) titleEl.textContent = `Sign in to ${providerLabel}`;
+if (titleEl) titleEl.textContent = reloginAccountId ? `Re-login ${name || providerLabel}` : `Sign in to ${providerLabel}`;
 document.title = `${providerLabel} browser login · Zelon Router`;
 const frameImg = document.getElementById('frame');
 if (frameImg) frameImg.alt = `Live ${providerLabel} login window`;
@@ -135,7 +138,7 @@ async function startLogin() {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name, provider, viewport: requestedViewport() }),
+      body: JSON.stringify({ name, provider, viewport: requestedViewport(), ...(reloginAccountId ? { accountId: reloginAccountId } : {}), ...(autofillId ? { autofillId } : {}) }),
     });
     const payload = await response.json().catch(() => null);
 
@@ -192,9 +195,14 @@ async function pollStatus() {
       state.finished = true;
       stopTimers();
       setBadge('ok', 'Connected');
-      hint.textContent = 'Account connected. You can close this tab.';
       const label = login.account?.name || `${providerLabel} account`;
-      setOverlay('success', 'Account connected', `${label} is now part of your pool.`);
+      if (reloginAccountId) {
+        hint.textContent = 'Session refreshed. You can close this tab.';
+        setOverlay('success', 'Re-login done', `${label} is signed in again and back in the pool.`);
+      } else {
+        hint.textContent = 'Account connected. You can close this tab.';
+        setOverlay('success', 'Account connected', `${label} is now part of your pool.`);
+      }
       try {
         channel?.postMessage({ type: 'connected', account: label });
       } catch {

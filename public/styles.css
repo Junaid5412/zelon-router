@@ -5869,3 +5869,54 @@ body.on-playground { overflow: hidden; }
 .lim-model small { font-size: 11px; color: var(--zc-text-3); }
 .lim-model:has(input:checked) { border-color: rgba(217,119,87,.5); background: var(--zc-coral-soft); }
 @media (max-width: 560px) { .lim-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lim-form { padding: 14px 16px 6px; } }
+
+/* Re-login: highlighted when the account needs it */
+.act-btn.act-relogin.needs { color: var(--zc-coral, #d97757); border-color: color-mix(in srgb, var(--zc-coral, #d97757) 55%, transparent); background: color-mix(in srgb, var(--zc-coral, #d97757) 12%, transparent); font-weight: 600; }
+.act-btn.act-relogin.needs:hover { background: color-mix(in srgb, var(--zc-coral, #d97757) 20%, transparent); }
+
+/* Healthy accounts: Re-login stays available as a compact icon button */
+@media (min-width: 761px) {
+  .act-btn.act-relogin:not(.needs) span { display: none; }
+  .act-btn.act-relogin:not(.needs) { padding-inline: 9px; }
+}
+
+/* Saved login (re-login / add account) */
+.saved-login { border: 1px solid var(--line, rgba(255,255,255,.08)); border-radius: 14px; padding: 14px; margin: 12px 0 16px; background: rgba(255,255,255,.02); }
+.saved-login-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 10px; }
+.saved-login-head small { color: var(--muted, #9a948c); }
+.saved-login-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.saved-login-grid .field { margin: 0; }
+.saved-login .pw-wrap { display: flex; gap: 6px; align-items: center; }
+.saved-login .pw-wrap input { flex: 1; min-width: 0; }
+.saved-login-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+.saved-login .check { display: inline-flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted, #9a948c); }
+@media (max-width: 640px) { .saved-login-grid { grid-template-columns: 1fr; } }
+/* Desktop accounts table: icon-only Test/Delete so every action fits */
+@media (min-width: 761px) {
+  .acct-actions .act-btn[data-action="test-account"] span,
+  .acct-actions .act-btn[data-action="delete-account"] span { display: none; }
+  .acct-actions .act-btn[data-action="test-account"],
+  .acct-actions .act-btn[data-action="delete-account"] { padding-inline: 9px; }
+}
+
+.mini-session { font-size: 11px; color: var(--muted, #9a948c); margin-top: 3px; white-space: nowrap; cursor: help; }
+.mini-session.ended { color: var(--zc-coral, #d97757); }
+/* Keep the accounts table inside the page on laptop screens */
+.mini-session { white-space: normal; max-width: 170px; line-height: 1.35; }
+@media (min-width: 761px) and (max-width: 1599px) {
+  .accounts-table th:nth-child(3), .accounts-table td[data-label="Session"] { display: none; }
+  .acct-actions .act-toggle > span:not(.mini-switch) { display: none; }
+}
+@media (min-width: 761px) and (max-width: 1599px) {
+  .accounts-table td.account-main { max-width: 270px; }
+  .accounts-table td.account-main .identity > div { min-width: 0; }
+  .accounts-table td.account-main .identity span,
+  .accounts-table td.account-main .identity strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .accounts-table td[data-label="Status"] { min-width: 150px; }
+}
+@media (min-width: 761px) and (max-width: 1439px) {
+  .accounts-table th:nth-child(8), .accounts-table td[data-label="Last used"] { display: none; }
+}
+@media (min-width: 761px) and (max-width: 1365px) {
+  .accounts-table th:nth-child(6), .accounts-table td[data-label="Success"] { display: none; }
+}
