@@ -7,6 +7,8 @@ services:
       PORT: "9099"
       HOST: "0.0.0.0"
       ADMIN_TOKEN: "${ADMIN_TOKEN:?Set a private ADMIN_TOKEN}"
+      TRUST_PROXY: "1"
+      CLIENT_IP_HEADER: "x-forwarded-for"
       BROWSER_PATH: "/usr/bin/chromium"
       BROWSER_NO_SANDBOX: "1"
       BROWSER_CONTAINER: "1"

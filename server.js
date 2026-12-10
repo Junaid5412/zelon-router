@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { handleApi, handleChatCompletions, handlePlayground } from './lib/api.js';
+import { checkApiKey, handleApi, handleChatCompletions, handlePlayground } from './lib/api.js';
 import {
   getLoginFrame,
   sendLoginInput,
@@ -9,6 +9,9 @@ import {
 } from './lib/browser-login.js';
 import { addBlockedIp, flush, getBlockedIps, initStore, paths, removeBlockedIp, state } from './lib/store.js';
 import { publicModelList } from './lib/models.js';
+import { handleMemoryApi } from './lib/memory.js';
+import { requireDangerConfirm } from './lib/confirm.js';
+import { handleAnthropicMessages } from './lib/anthropic.js';
 import { VERSION, RouterError } from './lib/util.js';
 import {
   ADMIN_COOKIE,
@@ -70,6 +73,10 @@ if (isPublic && ADMIN_TOKEN && ADMIN_TOKEN.length < 32) {
   console.warn(`[security] ADMIN_TOKEN is only ${ADMIN_TOKEN.length} chars. 64 random hex is strongly recommended for a public host.`);
 }
 
+if (isPublic && !TRUST_PROXY) {
+  console.warn('[security] TRUST_PROXY is not set. Behind Traefik/Nginx/Caddy set TRUST_PROXY=1 so login limits and IP blocks see the real client IP.');
+}
+
 initStore();
 
 const STATIC_FILES = new Map([
@@ -115,10 +122,9 @@ for (const route of STATIC_FILES.keys()) {
 }
 
 function isSecureRequest(req) {
-  return Boolean(
-    req.socket?.encrypted ||
-      String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https',
-  );
+  if (req.socket?.encrypted) return true;
+  // Only a trusted reverse proxy may tell us the original scheme.
+  return TRUST_PROXY && String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https';
 }
 
 function isAdminAuthenticated(req, ip) {
@@ -186,12 +192,13 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('x-content-type-options', 'nosniff');
   res.setHeader('referrer-policy', 'no-referrer');
   res.setHeader('x-frame-options', 'DENY');
-  res.setHeader('content-security-policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+  res.setHeader('content-security-policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
   if (isSecureRequest(req)) {
     res.setHeader('strict-transport-security', 'max-age=63072000; includeSubDomains; preload');
   }
 
   const realIp = clientIp(req, { trustProxy: TRUST_PROXY, clientIpHeader: CLIENT_IP_HEADER });
+  req.zelonIp = realIp;
 
   // Hard block: a blocked IP/device is rejected before anything else, even when
   // it arrives through a proxy/VPN, because we match the *real* client IP.
@@ -226,9 +233,16 @@ const server = http.createServer(async (req, res) => {
       return res.end();
     }
     if (pathname === '/v1/models' && method === 'GET') {
+      // The model list is for API clients and the signed-in dashboard only.
+      const keyAuth = checkApiKey(req);
+      if (!keyAuth.ok && !isAdminAuthenticated(req, realIp)) {
+        return sendJson(res, keyAuth.status || 401, {
+          error: { message: keyAuth.message, type: 'invalid_request_error', code: 'invalid_api_key' },
+        });
+      }
       return sendJson(res, 200, {
         object: 'list',
-        data: publicModelList(state().accounts),
+        data: publicModelList(state().accounts, state().settings),
       });
     }
 
@@ -236,7 +250,27 @@ const server = http.createServer(async (req, res) => {
       return await handleChatCompletions(req, res);
     }
 
+    // Anthropic Messages API (Claude Code, Anthropic SDKs).
+    if ((pathname === '/v1/messages' || pathname === '/v1/messages/count_tokens') && method === 'POST') {
+      return await handleAnthropicMessages(req, res, url);
+    }
+
+    // Per-key memory and history (each key only ever sees its own).
+    if (pathname === '/v1/memory' || pathname.startsWith('/v1/memory/') || pathname === '/v1/history') {
+      const keyAuth = checkApiKey(req);
+      if (!keyAuth.ok) {
+        return sendJson(res, keyAuth.status || 401, {
+          error: { message: keyAuth.message, type: 'invalid_request_error', code: 'invalid_api_key' },
+        });
+      }
+      return await handleMemoryApi(req, res, url, keyAuth);
+    }
+
     if (pathname === '/health' && method === 'GET') {
+      // Public health check reveals nothing about the install; details need admin.
+      if (!ADMIN_TOKEN || !isAdminAuthenticated(req, realIp)) {
+        return sendJson(res, 200, { status: 'ok' });
+      }
       const db = state();
       return sendJson(res, 200, {
         status: 'ok',
@@ -248,12 +282,11 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/auth-status' && method === 'GET') {
-      return sendJson(res, 200, {
-        required: Boolean(ADMIN_TOKEN),
-        authenticated: Boolean(ADMIN_TOKEN) ? isAdminAuthenticated(req, realIp) : true,
-        version: VERSION,
-        security: encryptionInfo(),
-      });
+      const authenticated = Boolean(ADMIN_TOKEN) ? isAdminAuthenticated(req, realIp) : true;
+      // Version and encryption details are shown only after sign-in.
+      return sendJson(res, 200, authenticated
+        ? { required: Boolean(ADMIN_TOKEN), authenticated, version: VERSION, security: encryptionInfo() }
+        : { required: Boolean(ADMIN_TOKEN), authenticated });
     }
 
     if (pathname === '/api/security/events' && method === 'GET') {
@@ -282,6 +315,11 @@ const server = http.createServer(async (req, res) => {
       if (!isAdminAuthenticated(req, realIp)) {
         return sendJson(res, 401, { error: { message: 'Admin login required.', code: 'admin_auth' } });
       }
+      try {
+        await requireDangerConfirm(req, 'unblock ip');
+      } catch (error) {
+        return sendJson(res, error.status || 403, { error: { message: error.message, code: error.code } });
+      }
       const body = await readJson(req, 4096);
       const ip = String(body.ip || '').trim();
       const list = removeBlockedIp(ip);
@@ -306,6 +344,8 @@ const server = http.createServer(async (req, res) => {
         if (failure?.until > Date.now()) failure.count += 1;
         else loginFailures.set(address, { count: 1, until: Date.now() + 300_000 });
         recordSecurityEvent({ type: 'login_failed', ip: address, ua: req.headers['user-agent'] });
+        // Constant delay makes password guessing much slower.
+        await new Promise((resolve) => setTimeout(resolve, 1500));
         return sendJson(res, 401, {
           error: {
             message: 'Invalid admin token.',

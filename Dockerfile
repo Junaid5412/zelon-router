@@ -17,8 +17,13 @@ COPY lib ./lib
 COPY public ./public
 COPY docker-entrypoint.sh ./
 
+# Unprivileged runtime user: the entrypoint fixes data ownership as root,
+# then runs Xvfb, Chromium and the router as this user.
 RUN chmod +x /app/docker-entrypoint.sh \
-  && mkdir -p /app/data
+  && groupadd --system --gid 10001 zelon \
+  && useradd --system --uid 10001 --gid zelon --home-dir /home/zelon --create-home --shell /usr/sbin/nologin zelon \
+  && mkdir -p /app/data \
+  && chown -R zelon:zelon /app/data
 
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \

@@ -11,7 +11,13 @@ function setStatus(message, tone = '') {
 }
 
 function providerName(provider) {
-  return provider === 'deepseek' ? 'DeepSeek' : 'Claude';
+  return {
+    claude: 'Claude',
+    deepseek: 'DeepSeek',
+    zai: 'Z.ai',
+    qwen: 'Qwen',
+    chatgpt: 'ChatGPT',
+  }[provider] || 'Account';
 }
 
 async function getSettings() {
@@ -48,6 +54,9 @@ function providerForUrl(raw) {
     const origin = new URL(raw).origin;
     if (origin === 'https://claude.ai') return 'claude';
     if (origin === 'https://chat.deepseek.com') return 'deepseek';
+    if (origin === 'https://chat.z.ai') return 'zai';
+    if (origin === 'https://chat.qwen.ai') return 'qwen';
+    if (origin === 'https://chatgpt.com') return 'chatgpt';
   } catch {
     // Ignore invalid URLs.
   }
@@ -62,7 +71,7 @@ async function requireActiveAccountTab() {
   const [tab] = await chrome.tabs.query({ active: true, windowId: currentWindow.id });
   const provider = tab ? providerForUrl(tab.url) : null;
   if (!tab || tab.windowId !== currentWindow.id || tab.incognito !== false || !provider || tab.pendingUrl) {
-    throw new Error('Open the extension on the Claude or DeepSeek tab that shows the account you want to connect.');
+    throw new Error('Open the extension on the Claude, DeepSeek, Z.ai, Qwen, or ChatGPT tab you want to connect.');
   }
   return { tab, provider };
 }
@@ -82,6 +91,39 @@ async function readDeepSeekToken(tabId) {
     },
   });
   return injection?.result || '';
+}
+
+async function readZaiToken(tabId) {
+  const [injection] = await chrome.scripting.executeScript({
+    target: { tabId },
+    func: async () => {
+      try {
+        const response = await fetch('/api/v1/auths/', { credentials: 'include' });
+        const data = await response.json();
+        return data?.token || null;
+      } catch {
+        return null;
+      }
+    },
+  });
+  return injection?.result || '';
+}
+
+async function readCookie(url, name) {
+  const cookies = await chrome.cookies.getAll({ url, name });
+  return cookies[0]?.value || '';
+}
+
+async function readChatGptSession() {
+  const direct = await readCookie('https://chatgpt.com/', '__Secure-next-auth.session-token');
+  if (direct) return direct;
+  const parts = [];
+  for (let index = 0; index < 6; index += 1) {
+    const part = await readCookie('https://chatgpt.com/', `__Secure-next-auth.session-token.${index}`);
+    if (!part) break;
+    parts.push(part);
+  }
+  return parts.join('');
 }
 
 async function captureSession() {
@@ -105,6 +147,24 @@ async function captureSession() {
         setStatus('No DeepSeek token found. Sign in at chat.deepseek.com in this browser first.', 'err');
         return;
       }
+    } else if (provider === 'zai') {
+      sessionKey = await readZaiToken(tab.id);
+      if (!sessionKey) {
+        setStatus('No Z.ai token found. Sign in at chat.z.ai in this browser first.', 'err');
+        return;
+      }
+    } else if (provider === 'qwen') {
+      sessionKey = await readCookie('https://chat.qwen.ai/', 'refresh_token');
+      if (!sessionKey) {
+        setStatus('No Qwen refresh token found. Sign in at chat.qwen.ai in this browser first.', 'err');
+        return;
+      }
+    } else if (provider === 'chatgpt') {
+      sessionKey = await readChatGptSession();
+      if (!sessionKey) {
+        setStatus('No ChatGPT session found. Sign in at chatgpt.com in this browser first.', 'err');
+        return;
+      }
     } else {
       const sessions = await chrome.cookies.getAll({ url: 'https://claude.ai/', name: 'sessionKey' });
       if (sessions.length > 1) {
@@ -121,6 +181,19 @@ async function captureSession() {
     if (tab.id !== selected.tab.id || tab.windowId !== selected.tab.windowId) {
       throw new Error('The selected tab changed. Open the extension again on the intended account tab.');
     }
+    const cookieUrl = {
+      claude: 'https://claude.ai/',
+      deepseek: 'https://chat.deepseek.com/',
+      zai: 'https://chat.z.ai/',
+      qwen: 'https://chat.qwen.ai/',
+      chatgpt: 'https://chatgpt.com/',
+    }[provider];
+    const cookies = {};
+    if (cookieUrl) {
+      for (const cookie of await chrome.cookies.getAll({ url: cookieUrl })) {
+        if (cookie.name && typeof cookie.value === 'string') cookies[cookie.name] = cookie.value;
+      }
+    }
     setStatus('Sending session to the router…');
 
     const response = await fetch(`${routerUrl}/api/accounts/import-browser`, {
@@ -133,6 +206,7 @@ async function captureSession() {
       body: JSON.stringify({
         provider,
         sessionKey,
+        cookies,
         name: settings.accountName,
       }),
     });
@@ -160,9 +234,13 @@ async function captureSession() {
 openButton.addEventListener('click', async () => {
   const current = await requireActiveAccountTab().catch(() => null);
   const provider = current?.provider || 'claude';
-  const url = provider === 'deepseek'
-    ? 'https://chat.deepseek.com/sign_in'
-    : 'https://claude.ai/login';
+  const url = {
+    claude: 'https://claude.ai/login',
+    deepseek: 'https://chat.deepseek.com/sign_in',
+    zai: 'https://chat.z.ai/',
+    qwen: 'https://chat.qwen.ai/',
+    chatgpt: 'https://chatgpt.com/',
+  }[provider] || 'https://claude.ai/login';
   await chrome.tabs.create({ url });
   setStatus(`${providerName(provider)} login opened in a new tab. Sign in, then click Send current session.`);
 });

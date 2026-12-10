@@ -16,6 +16,14 @@ const PAGES = {
     title: 'API Keys',
     subtitle: 'Control which clients can reach your OpenAI-compatible endpoint.',
   },
+  combos: {
+    title: 'Combos',
+    subtitle: 'Model combos, smart fallback and image routing.',
+  },
+  memory: {
+    title: 'Memory',
+    subtitle: 'Saved notes and chat history for each API key and its users.',
+  },
   playground: {
     title: 'Playground',
     subtitle: 'Test the pool without writing any code.',
@@ -38,6 +46,9 @@ function lineIcon(path) {
   return `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
 }
 const ICON = {
+  edit: lineIcon('M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3Z M13.5 7.5l3 3'),
+  image: lineIcon('M4 5h16v14H4z M4 16l5-5 4 4 3-3 4 4 M15 9h.01'),
+  memory: lineIcon('M9 4a3 3 0 0 0-3 3v.2A3 3 0 0 0 4 10a3 3 0 0 0 1 5.2V16a3 3 0 0 0 3 3h1m6-15a3 3 0 0 1 3 3v.2A3 3 0 0 1 20 10a3 3 0 0 1-1 5.2V16a3 3 0 0 1-3 3h-1M12 4v15'),
   close: lineIcon('m6 6 12 12M18 6 6 18'),
   upload: lineIcon('M12 16V3m-5 5 5-5 5 5M4 16v4h16v-4'),
   download: lineIcon('M12 3v13m-5-5 5 5 5-5M4 17v3h16v-3'),
@@ -84,6 +95,9 @@ const state = {
     sessionId: localStorage.getItem('zr_pg_session') || '',
     system: localStorage.getItem('zr_pg_system') || '',
     showSystem: false,
+    // Files waiting to be sent. Kept only in this tab's memory: never saved to
+    // localStorage or disk, and wiped when the page is closed or chat cleared.
+    pending: [],
   },
 };
 
@@ -194,18 +208,89 @@ function initials(name) {
   );
 }
 
+const AVATAR_PALETTE = [
+  ['#d97757', '#c4613f'],
+  ['#c7955b', '#b07f45'],
+  ['#7f9f7a', '#6b8b66'],
+  ['#7d93b0', '#687e9b'],
+  ['#a7829e', '#906b87'],
+  ['#b9886f', '#a3735b'],
+  ['#6f9e98', '#5c8a84'],
+  ['#c27c7c', '#ab6767'],
+];
+
+// Clean one-letter avatar: the account's email or name, tinted per account.
+function avatarHTML(account) {
+  let label = String(account?.orgName || account?.name || '').trim();
+  label = label.replace(/['’]s organi[sz]ation$/i, '').trim();
+  if (label.includes('@')) label = label.split('@')[0];
+  const letter = (label.match(/[\p{L}\p{N}]/u)?.[0] || '?').toUpperCase();
+  let hash = 2166136261;
+  for (const ch of String(account?.id || label)) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619) >>> 0;
+  const [a, b] = AVATAR_PALETTE[hash % AVATAR_PALETTE.length];
+  const provider = providerOf(account);
+  return `<div class="avatar avatar-v2" style="--av-a:${a};--av-b:${b}" aria-hidden="true">${esc(letter)}<i class="avatar-provider ${provider}" title="${esc(providerName(provider))}"></i></div>`;
+}
+
+const PROVIDER_META = {
+  claude: {
+    label: 'Claude',
+    loginUrl: 'https://claude.ai/login',
+    tokenLabel: 'sessionKey cookie',
+    divider: 'or paste a sessionKey',
+    placeholder: 'sk-ant-sid01-...  (one per line to add several accounts)',
+    hint: 'DevTools → Application → Cookies → claude.ai → <code>sessionKey</code>',
+    subtitle: 'Sign in with the browser, or paste a sessionKey cookie.',
+  },
+  deepseek: {
+    label: 'DeepSeek',
+    loginUrl: 'https://chat.deepseek.com/sign_in',
+    tokenLabel: 'userToken',
+    divider: 'or paste a userToken',
+    placeholder: 'userToken value from chat.deepseek.com  (one per line)',
+    hint: 'DevTools → Application → Local Storage → chat.deepseek.com → <code>userToken</code> → copy <code>value</code>',
+    subtitle: 'Sign in with the browser, or paste the chat.deepseek.com userToken.',
+  },
+  zai: {
+    label: 'Z.ai',
+    loginUrl: 'https://chat.z.ai/',
+    tokenLabel: 'access token',
+    divider: 'or paste an access token',
+    placeholder: 'Bearer token from chat.z.ai  (one per line)',
+    hint: 'Sign in at chat.z.ai. Use browser login, or paste the token from <code>/api/v1/auths/</code>.',
+    subtitle: 'Sign in with the browser, or paste a Z.ai account token.',
+  },
+  qwen: {
+    label: 'Qwen',
+    loginUrl: 'https://chat.qwen.ai/',
+    tokenLabel: 'refresh token',
+    divider: 'or paste a refresh token',
+    placeholder: 'refresh_token value from chat.qwen.ai  (one per line)',
+    hint: 'DevTools → Application → Cookies → qwen.ai → <code>refresh_token</code>',
+    subtitle: 'Sign in with the browser, or paste a Qwen refresh token.',
+  },
+  chatgpt: {
+    label: 'ChatGPT',
+    loginUrl: 'https://chatgpt.com/',
+    tokenLabel: 'session cookie',
+    divider: 'or paste a session cookie',
+    placeholder: '__Secure-next-auth.session-token value  (one per line)',
+    hint: 'DevTools → Application → Cookies → chatgpt.com → <code>__Secure-next-auth.session-token</code>',
+    subtitle: 'Sign in with the browser, or paste the ChatGPT session cookie.',
+  },
+};
+
 function providerOf(account) {
-  return account?.provider === 'deepseek' ? 'deepseek' : 'claude';
+  const provider = String(account?.provider || '').toLowerCase();
+  return PROVIDER_META[provider] ? provider : 'claude';
 }
 
 function providerName(provider) {
-  return provider === 'deepseek' ? 'DeepSeek' : 'Claude';
+  return PROVIDER_META[provider]?.label || 'Claude';
 }
 
 function providerSignInUrl(provider) {
-  return provider === 'deepseek'
-    ? 'https://chat.deepseek.com/sign_in'
-    : 'https://claude.ai/login';
+  return PROVIDER_META[provider]?.loginUrl || PROVIDER_META.claude.loginUrl;
 }
 
 function statusBadge(account) {
@@ -228,6 +313,7 @@ function statusBadge(account) {
 async function api(path, options = {}) {
   const headers = { ...(options.headers || {}) };
   if (options.body !== undefined) headers['content-type'] = 'application/json';
+  if (options.confirm !== undefined) headers['x-confirm-password'] = options.confirm;
 
   const response = await fetch(path, {
     method: options.method || 'GET',
@@ -252,6 +338,96 @@ async function api(path, options = {}) {
     throw error;
   }
   return payload;
+}
+
+/* ---------- Password-protected confirmation for anything destructive ----------
+   Shows what will be deleted, asks for the admin password, and runs the action
+   with that password (the server checks it again). Wrong password keeps the
+   dialog open with the error; nothing is deleted. */
+function dangerConfirm({ title, message, details = [], confirmLabel = 'Delete', run }) {
+  return new Promise((resolve) => {
+    const needsPassword = Boolean(state.data?.server?.adminAuth);
+    const overlay = document.createElement('div');
+    overlay.className = 'danger-overlay';
+    overlay.innerHTML = `
+      <div class="danger-box" role="alertdialog" aria-modal="true" aria-labelledby="dangerTitle" aria-describedby="dangerMsg">
+        <div class="danger-icon" aria-hidden="true">${lineIcon('M12 9v4m0 4h.01M10.3 3.9 2.4 17.5A2 2 0 0 0 4.1 20.5h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z')}</div>
+        <h2 id="dangerTitle">${esc(title)}</h2>
+        <p id="dangerMsg">${esc(message)}</p>
+        ${details.length ? `<ul class="danger-list">${details.map((item) => `<li>${esc(item)}</li>`).join('')}</ul>` : ''}
+        <form class="danger-form" autocomplete="off">
+          ${
+            needsPassword
+              ? `<label class="danger-label" for="dangerPass">Admin password</label>
+                 <div class="danger-pass">
+                   <input id="dangerPass" type="password" autocomplete="current-password" placeholder="Enter your admin password" required>
+                   <button type="button" class="danger-eye" aria-label="Show password">${lineIcon('M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z')}</button>
+                 </div>`
+              : `<label class="checkline"><input type="checkbox" id="dangerAck" required> I understand this cannot be undone</label>`
+          }
+          <div class="danger-error hidden" role="alert"></div>
+          <div class="danger-actions">
+            <button type="button" class="btn ghost" data-cancel>Cancel</button>
+            <button type="submit" class="btn danger-solid" ${needsPassword ? 'disabled' : 'disabled'}>${esc(confirmLabel)}</button>
+          </div>
+        </form>
+      </div>`;
+    document.body.appendChild(overlay);
+    const form = overlay.querySelector('form');
+    const submit = form.querySelector('[type=submit]');
+    const errorBox = overlay.querySelector('.danger-error');
+    const pass = overlay.querySelector('#dangerPass');
+    const ack = overlay.querySelector('#dangerAck');
+    const previousFocus = document.activeElement;
+
+    const finish = (value) => {
+      overlay.remove();
+      document.removeEventListener('keydown', onKey, true);
+      previousFocus?.focus?.();
+      resolve(value);
+    };
+    const onKey = (event) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        finish(false);
+      }
+    };
+    document.addEventListener('keydown', onKey, true);
+    overlay.addEventListener('click', (event) => {
+      if (event.target === overlay || event.target.closest('[data-cancel]')) finish(false);
+    });
+    const sync = () => {
+      submit.disabled = needsPassword ? !pass.value : !ack.checked;
+    };
+    (pass || ack).addEventListener('input', sync);
+    ack?.addEventListener('change', sync);
+    overlay.querySelector('.danger-eye')?.addEventListener('click', () => {
+      pass.type = pass.type === 'password' ? 'text' : 'password';
+      pass.focus();
+    });
+    setTimeout(() => (pass || overlay.querySelector('[data-cancel]')).focus(), 30);
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      errorBox.classList.add('hidden');
+      submit.disabled = true;
+      const label = submit.textContent;
+      submit.textContent = 'Checking…';
+      try {
+        await run(needsPassword ? pass.value : 'confirm');
+        finish(true);
+      } catch (error) {
+        errorBox.textContent = error.message;
+        errorBox.classList.remove('hidden');
+        submit.textContent = label;
+        if (pass) {
+          pass.value = '';
+          pass.focus();
+        }
+        sync();
+      }
+    });
+  });
 }
 
 function toast(message, tone = 'info') {
@@ -334,7 +510,12 @@ function openModal(html, options = {}) {
     button.addEventListener('click', close);
   });
 
-  $('h2', root).id = 'dialogTitle';
+  // Label the dialog by its own heading without renaming ids that the dialog code relies on.
+  const heading = $('h2', root);
+  if (heading) {
+    if (!heading.id) heading.id = 'dialogTitle';
+    $('.modal', root).setAttribute('aria-labelledby', heading.id);
+  }
   $('.modal', root).focus();
   if (options.onMount) options.onMount({ root, close });
   return close;
@@ -344,7 +525,8 @@ function openModal(html, options = {}) {
    Data & routing
    ------------------------------------------------------------ */
 
-async function refresh() {
+async function refresh(options = {}) {
+  const background = options.background === true;
   if (state.refreshing) return;
   state.refreshing = true;
   try {
@@ -359,8 +541,10 @@ async function refresh() {
     hideLogin();
     showApp();
     $('#logoutBtn')?.classList.toggle('hidden', !data.server?.adminAuth);
+    $('#topLogoutBtn')?.classList.toggle('hidden', !data.server?.adminAuth);
     if (
       state.chat.model !== 'auto' &&
+      !(data.settings?.combos || []).some((combo) => `combo/${combo.id}` === state.chat.model) &&
       !data.models?.some(
         (model) => model.id === state.chat.model || model.web === state.chat.model,
       )
@@ -376,7 +560,13 @@ async function refresh() {
     }
     renderSidebar();
     renderEndpoint();
-    if (state.page !== 'playground' || !state.chat.busy) {
+    // Re-draw the page only when something actually changed. The playground is
+    // never re-drawn by the background refresh (it would wipe what you type).
+    const signature = pageSignature(data);
+    const pageChanged = state.renderedPage !== state.page;
+    if (!background || pageChanged || (state.page !== 'playground' && signature !== state.renderedSignature)) {
+      state.renderedSignature = signature;
+      state.renderedPage = state.page;
       renderCurrentPage();
     }
   } catch (error) {
@@ -390,6 +580,17 @@ async function refresh() {
     }
   } finally {
     state.refreshing = false;
+  }
+}
+
+// Cheap fingerprint of what the pages show; ignores ever-changing clocks.
+function pageSignature(data) {
+  try {
+    return JSON.stringify(data, (key, value) =>
+      key === 'now' || key === 'serverTime' || key === 'uptime' || key === 'uptimeSeconds' ? undefined : value,
+    );
+  } catch {
+    return String(Math.random());
   }
 }
 
@@ -412,45 +613,26 @@ function showLogin() {
   $('#appRoot')?.classList.add('hidden');
   gate.classList.remove('hidden');
   gate.innerHTML = `
-    <div class="auth-card">
-      <div class="auth-card-top">
-        <div class="auth-logo" aria-hidden="true">
-          <img src="/favicon.svg" width="34" height="34" alt="">
+    <div class="auth-card auth-glass">
+      <div class="auth-brand">
+        <div class="auth-logo-ring" aria-hidden="true">
+          <img src="/favicon.svg" width="40" height="40" alt="">
         </div>
-        <div class="auth-headline">
-          <span class="auth-badge"><span class="live-dot small"></span> Zelon Router · admin</span>
-          <h1>Unlock the dashboard</h1>
-          <p>Enter your <code>ADMIN_TOKEN</code> to manage the account pool, API keys and routing.</p>
-        </div>
-      </div>
-
-      <div class="auth-live" id="authLive">
-        <div class="auth-live-head">
-          <span class="auth-live-title">OpenAI-compatible endpoint</span>
-          <button class="auth-live-refresh" id="authModelsRefresh" type="button" aria-label="Refresh models">Refresh</button>
-        </div>
-        <code class="auth-live-url" id="authLiveUrl">/v1/models …</code>
-        <div class="auth-live-list" id="authModelsList" aria-label="Available models">
-          <span class="auth-live-idle">Loading live model catalog…</span>
-        </div>
+        <span class="auth-kicker">Zelon Router</span>
+        <h1>Admin access</h1>
       </div>
 
       <form class="auth-form" id="loginForm" autocomplete="on">
         <label class="auth-label" for="loginToken">Admin token</label>
         <div class="auth-input-wrap">
-          <input id="loginToken" name="token" type="password" autocomplete="current-password" placeholder="Enter ADMIN_TOKEN" required spellcheck="false">
+          <svg class="auth-input-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+          <input id="loginToken" name="token" type="password" autocomplete="current-password" placeholder="Enter token" required spellcheck="false">
           <button class="auth-eye" id="loginEye" type="button" aria-label="Show token">show</button>
         </div>
         <div class="auth-error hidden" id="loginError"></div>
-        <button class="btn primary auth-submit" id="loginSubmit" type="submit">Unlock dashboard</button>
+        <button class="auth-submit auth-glow" id="loginSubmit" type="submit">Unlock</button>
       </form>
-
-      <div class="auth-note">
-        Set by the router operator. Secrets are encrypted at rest; every login attempt is logged in the Security panel.
-      </div>
     </div>`;
-
-  loadAuthModels();
 
   const form = $('#loginForm', gate);
   const input = $('#loginToken', gate);
@@ -512,50 +694,9 @@ function showLogin() {
     } finally {
       submit.disabled = false;
       submit.classList.remove('loading');
-      submit.textContent = 'Unlock dashboard';
+      submit.textContent = 'Unlock';
     }
   });
-
-  const refreshBtn = $('#authModelsRefresh', gate);
-  if (refreshBtn) refreshBtn.addEventListener('click', () => loadAuthModels());
-}
-
-// Live model fetch point on the login page: pulls the public, OpenAI-compatible
-// /v1/models endpoint (no auth) and previews the available models.
-function loadAuthModels() {
-  const listEl = $('#authModelsList');
-  const urlEl = $('#authLiveUrl');
-  if (!listEl) return;
-  listEl.innerHTML = '<span class="auth-live-idle">Loading live model catalog…</span>';
-
-  const base = `${location.origin}/v1`;
-  if (urlEl) urlEl.textContent = `${location.host}/v1/chat/completions`;
-
-  fetch('/v1/models', { credentials: 'same-origin' })
-    .then((response) => response.json().catch(() => null))
-    .then((payload) => {
-      const models = Array.isArray(payload?.data) ? payload.data : [];
-      if (models.length === 0) {
-        listEl.innerHTML = '<span class="auth-live-idle">No models reported yet.</span>';
-        return;
-      }
-      const top = models.slice(0, 6);
-      listEl.innerHTML = top
-        .map(
-          (model) => `
-          <span class="auth-live-item" title="${esc(model.id)}">
-            <span class="auth-live-dot"></span>
-            <span class="auth-live-name">${esc(model.name || model.id)}</span>
-            ${model.efforts?.length ? `<span class="auth-live-effort">${esc(model.efforts.join(' · '))}</span>` : ''}
-          </span>`,
-        )
-        .join('') +
-        (models.length > 6 ? `<span class="auth-live-more">+${models.length - 6} more</span>` : '');
-      if (urlEl) urlEl.textContent = `${location.host}/v1`;
-    })
-    .catch(() => {
-      listEl.innerHTML = '<span class="auth-live-idle">Model catalog unavailable.</span>';
-    });
 }
 
 function renderSidebar() {
@@ -574,7 +715,8 @@ function renderSidebar() {
 
 function renderEndpoint() {
   if (state.data?.server?.baseUrl) {
-    $('#endpointText').textContent = state.data.server.baseUrl;
+    const endpointText = $('#endpointText');
+    if (endpointText) endpointText.textContent = state.data.server.baseUrl;
   }
 }
 
@@ -593,6 +735,7 @@ function navigate(page) {
   if (!Object.hasOwn(PAGES, page)) page = 'overview';
   closeDrawer();
   state.page = page;
+  document.body.classList.toggle('on-playground', page === 'playground');
   $$('.nav-item').forEach((item) => {
     const active = item.dataset.nav === page;
     item.classList.toggle('active', active);
@@ -608,6 +751,7 @@ function navigate(page) {
     history[update](null, '', '#' + page);
   }
   renderCurrentPage(true);
+  state.renderedPage = state.page;
   window.scrollTo(0, 0);
 }
 
@@ -630,6 +774,12 @@ function renderCurrentPage(force = false) {
       break;
     case 'keys':
       renderKeys();
+      break;
+    case 'combos':
+      renderCombosPage();
+      break;
+    case 'memory':
+      renderMemoryPage();
       break;
     case 'playground':
       renderPlayground();
@@ -699,14 +849,20 @@ function healthRow(account) {
   return `
     <div class="health-row">
       <div class="identity">
-        <div class="avatar">${esc(initials(account.name))}</div>
+        ${avatarHTML(account)}
         <div>
           <strong>${esc(account.name)}</strong>
-          <span>${esc(account.orgName || account.orgId || 'Organization pending')}</span>
+          <span>${esc(
+            account.orgName && account.orgName !== account.name
+              ? account.orgName
+              : `${providerName(providerOf(account))} account`,
+          )}</span>
         </div>
       </div>
-      ${statusBadge(account)}
-      <span class="health-when">${esc(timeAgo(account.stats.lastUsedAt))}</span>
+      <div class="health-meta">
+        ${statusBadge(account)}
+        <span class="health-when">${esc(timeAgo(account.stats.lastUsedAt))}</span>
+      </div>
     </div>`;
 }
 
@@ -774,15 +930,15 @@ function accountUsageHTML(account) {
       <div class="usage-top">
         <strong>${esc(account.name)}</strong>
         <span class="pill subtle">${esc(
-          provider === 'deepseek'
-            ? 'deepseek web'
+          provider !== 'claude'
+            ? `${providerName(provider)} web`
             : account.usage?.representativeClaim?.replace('_', ' ') ||
                 (account.usage ? account.usage.type || 'within limit' : 'no usage data'),
         )}</span>
       </div>
       ${
-        provider === 'deepseek'
-          ? '<div class="usage-empty">DeepSeek free web accounts do not expose a usage endpoint. Request and estimated token counters still update after each reply.</div>'
+        provider !== 'claude'
+          ? `<div class="usage-empty">${esc(providerName(provider))} free web accounts do not expose usage windows. Request and estimated token counters still update after each reply.</div>`
           : usageMetersHTML(account)
       }
       ${(() => { const c = cacheSummary(account.cache); return c ? `<div class="usage-cache">${esc(c)}</div>` : ''; })()}
@@ -821,7 +977,10 @@ function accountTokensHTML(account) {
   const input = Number(account.stats?.inputTokens) || 0;
   const output = Number(account.stats?.outputTokens) || 0;
   const cached = Number(account.stats?.cachedTokens) || 0;
+  const saved = Number(account.stats?.savedTokens) || 0;
   const cache = cacheSummary(account.cache);
+  // "Cached" only means something when the AI reports cache numbers itself.
+  const reportsCache = cached > 0 || Number(account.cacheReports) > 0;
 
   return `
     <div class="token-account">
@@ -832,7 +991,8 @@ function accountTokensHTML(account) {
       <div class="token-metrics">
         <div><span>Input</span><strong>↑ ${fmtNum(input)}</strong></div>
         <div><span>Output</span><strong>↓ ${fmtNum(output)}</strong></div>
-        <div><span>Cached</span><strong>${fmtNum(cached)}</strong></div>
+        <div title="Tokens the router did not resend because it continued the same chat (only the new message was sent)."><span>Saved</span><strong class="tok-saved">♻ ${fmtNum(saved)}</strong></div>
+        <div title="${reportsCache ? 'Tokens the AI read from its own prompt cache.' : 'This AI has not reported cache numbers.'}"><span>Cached</span><strong>${reportsCache ? `⚡ ${fmtNum(cached)}` : '<span class="tok-na">n/a</span>'}</strong></div>
       </div>
       ${cache ? `<div class="usage-cache">${esc(cache)}</div>` : ''}
     </div>`;
@@ -869,10 +1029,10 @@ function logsTable(logs, emptyText = 'No requests yet.') {
               <td data-label="Account">${isAdmin ? `<span class="mono small">${esc(log.action || '—')}</span>` : esc(log.account || '—')}</td>
               <td data-label="Model" class="mono small">${isAdmin
                 ? `<span class="muted">audit</span>`
-                : `${esc(log.model || '—')}${log.effort ? `<span class="muted"> · ${esc(log.effort)}</span>` : ''}${log.reused ? '<span class="muted"> · cached</span>' : ''}`}</td>
+                : `${esc(log.model || '—')}${log.effort ? `<span class="muted"> · ${esc(log.effort)}</span>` : ''}${log.reused ? '<span class="muted"> · cached</span>' : (log.miss && log.miss !== 'off' ? `<span class="muted" title="Why this request started a new upstream chat"> · new chat (${esc(missLabel(log.miss))})</span>` : '')}${log.route ? `<span class="muted route-note"> · ${esc(routeLabel(log.route))}</span>` : ''}`}</td>
               <td data-label="Tokens" class="mono small token-cell">${isAdmin
                 ? '<span class="muted">—</span>'
-                : `↑ ${fmtNum(log.inputTokens || 0)} · ↓ ${fmtNum(log.outputTokens || 0)}${log.cachedTokens ? ` · ⚡ ${fmtNum(log.cachedTokens)}` : ''}`}</td>
+                : `↑ ${fmtNum(log.inputTokens || 0)} · ↓ ${fmtNum(log.outputTokens || 0)}${log.savedTokens ? ` · ♻ ${fmtNum(log.savedTokens)} saved${log.compacted ? ' (compacted)' : ''}` : ''}${log.cachedTokens ? ` · ⚡ ${fmtNum(log.cachedTokens)}` : ''}`}</td>
               <td data-label="Latency" class="mono muted">${isAdmin ? '—' : esc(fmtLatency(log.ms))}</td>
               <td data-label="Status"><span class="badge ${isAdmin ? 'ok' : (log.ok ? 'ok' : 'err')}"><i></i>${isAdmin ? 'Admin' : (log.ok ? 'OK' : 'Error')}</span></td>
               <td data-label="Detail" class="detail-cell" title="${esc(isAdmin ? log.detail : (log.message || ''))}">${esc(isAdmin ? (log.detail || log.action || '') : (log.message || ''))}</td>
@@ -913,13 +1073,13 @@ function renderOverview() {
       </div>
       <div class="gateway-art" aria-hidden="true">
         <svg viewBox="0 0 350 160" fill="none">
-          <defs><pattern id="dotGrid" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#458075"/></pattern>
-          <linearGradient id="tile" x2="1" y2="1"><stop stop-color="#336d64"/><stop offset="1" stop-color="#193d3b"/></linearGradient></defs>
+          <defs><pattern id="dotGrid" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#9a5a44"/></pattern>
+          <linearGradient id="tile" x2="1" y2="1"><stop stop-color="#7f4a38"/><stop offset="1" stop-color="#193d3b"/></linearGradient></defs>
           <path fill="url(#dotGrid)" opacity=".6" d="M0 0h350v160H0z"/>
-          <g stroke="#539a88" stroke-width="1.5"><path d="m20 86 58 34 76-44m-35 28 49 29 50-29M180 65l70-40 46 27M202 77l55 32 69-40"/><path d="m44 45 69 40m141-20 40-23" stroke-dasharray="4 5"/></g>
-          <g fill="#91efcf"><circle cx="20" cy="86" r="3"/><circle cx="168" cy="133" r="3"/><circle cx="296" cy="52" r="3"/><circle cx="326" cy="69" r="3"/></g>
-          <g stroke-linejoin="round" stroke="#5eac98"><path d="m108 86 66-35 66 35v10l-66 36-66-36z" fill="#123a36"/><path d="m108 74 66-35 66 35v10l-66 36-66-36z" fill="#19493f"/><path d="m108 61 66-36 66 36v10l-66 36-66-36z" fill="#215b50"/><path d="m108 61 66-36 66 36-66 36z" fill="url(#tile)"/></g>
-          <path d="m149 59 25-14 28 15-36 5 17 9-9 5-30-16 36-5-7-4-15 9z" fill="#9ff5d8"/>
+          <g stroke="#b86d52" stroke-width="1.5"><path d="m20 86 58 34 76-44m-35 28 49 29 50-29M180 65l70-40 46 27M202 77l55 32 69-40"/><path d="m44 45 69 40m141-20 40-23" stroke-dasharray="4 5"/></g>
+          <g fill="#e9a183"><circle cx="20" cy="86" r="3"/><circle cx="168" cy="133" r="3"/><circle cx="296" cy="52" r="3"/><circle cx="326" cy="69" r="3"/></g>
+          <g stroke-linejoin="round" stroke="#c97a5d"><path d="m108 86 66-35 66 35v10l-66 36-66-36z" fill="#123a36"/><path d="m108 74 66-35 66 35v10l-66 36-66-36z" fill="#19493f"/><path d="m108 61 66-36 66 36v10l-66 36-66-36z" fill="#5e3729"/><path d="m108 61 66-36 66 36-66 36z" fill="url(#tile)"/></g>
+          <path d="m149 59 25-14 28 15-36 5 17 9-9 5-30-16 36-5-7-4-15 9z" fill="#f0b49c"/>
         </svg>
       </div>
     </section>
@@ -993,7 +1153,7 @@ function renderOverview() {
             : `<div class="empty" style="padding:38px 20px">
                  <div class="empty-mark">${ICON.users}</div>
                  <h3>No accounts connected</h3>
-                 <p>Add a Claude or DeepSeek session to start routing requests.</p>
+                 <p>Add a Claude, DeepSeek, Z.ai, Qwen, or ChatGPT session to start routing requests.</p>
                  <button class="btn primary" data-action="add-account">Connect account</button>
                </div>`
         }
@@ -1031,7 +1191,7 @@ function renderOverview() {
       <div class="card-head">
         <div>
           <h3>Token usage</h3>
-          <p>Estimated input, output, and cached tokens per account.</p>
+          <p>Estimated input and output, tokens saved by continuing chats (♻), and cache reads when the AI reports them (⚡).</p>
         </div>
         <span class="pill subtle">estimated</span>
       </div>
@@ -1090,13 +1250,13 @@ function accountsTable(accounts) {
                 </td>
                 <td data-label="Account" class="account-main">
                   <div class="identity">
-                    <div class="avatar">${esc(initials(account.name))}</div>
+                    ${avatarHTML(account)}
                     <div>
                       <strong>${esc(account.name)}</strong>
                       <span>${esc(
                         `${providerName(providerOf(account))} · ${
                           account.orgName || account.orgId ||
-                          (providerOf(account) === 'deepseek' ? 'verified' : 'Organization not resolved')
+                          (providerOf(account) !== 'claude' ? 'verified' : 'Organization not resolved')
                         }`,
                       )}${
                         account.models?.total
@@ -1121,6 +1281,7 @@ function accountsTable(accounts) {
                 <td data-label="Status">
                   ${statusBadge(account)}
                   <div class="mini-model">${account.model ? esc(account.model) : 'pool default'}</div>
+                  ${sessionLine(account)}
                 </td>
                 <td data-label="Requests" class="mono">${fmtNum(account.stats.requests)}</td>
                 <td data-label="Success" class="mono">${rate}%</td>
@@ -1129,12 +1290,13 @@ function accountsTable(accounts) {
                 </td>
                 <td data-label="Last used" class="muted">${esc(timeAgo(account.stats.lastUsedAt))}</td>
                 <td data-label="Actions">
-                  <div class="actions">
-                    <button class="btn tiny ghost" data-action="test-account" data-id="${esc(account.id)}" title="Verify the session and refresh its browser cookies">Test</button>
-                    <button class="switch" data-action="toggle-account" data-id="${esc(account.id)}" title="${account.enabled ? 'Disable account' : 'Enable account'}" aria-label="${account.enabled ? 'Disable account' : 'Enable account'}">
-                      <span class="${account.enabled ? 'on' : ''}"></span>
+                  <div class="actions acct-actions">
+                    ${needsRelogin(account) ? `<button class="act-btn act-relogin needs" type="button" data-action="relogin-account" data-id="${esc(account.id)}" title="Session ended — sign in again (keeps settings, stats and chats)">${ICON.refresh}<span>Re-login</span></button>` : ''}
+                    <button class="act-btn" type="button" data-action="test-account" data-id="${esc(account.id)}" title="Verify the session and refresh its browser cookies">${ICON.pulse}<span>Test</span></button>
+                    <button class="act-btn act-toggle ${account.enabled ? 'is-on' : ''}" type="button" data-action="toggle-account" data-id="${esc(account.id)}" role="switch" aria-checked="${account.enabled ? 'true' : 'false'}" title="${account.enabled ? 'Disable account' : 'Enable account'}">
+                      <span class="mini-switch" aria-hidden="true"><i></i></span><span>${account.enabled ? 'On' : 'Off'}</span>
                     </button>
-                    <button class="icon-btn danger" data-action="delete-account" data-id="${esc(account.id)}" title="Remove account" aria-label="Remove account">${ICON.trash}</button>
+                    <button class="act-btn act-danger" type="button" data-action="delete-account" data-id="${esc(account.id)}" title="Remove account" aria-label="Remove account">${ICON.trash}<span>Delete</span></button>
                   </div>
                 </td>
               </tr>`;
@@ -1163,6 +1325,53 @@ function emptyAccounts() {
     </div>`;
 }
 
+// Re-login is offered only when the session is gone (signed out / expired).
+function needsRelogin(account) {
+  return account.status === 'reauth' || account.status === 'unverified' || Boolean(account.session?.endedAt);
+}
+
+function fmtSpan(ms) {
+  const m = Math.max(0, Math.round(Number(ms) / 60000));
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `${h}h ${m % 60}m`;
+  const d = Math.floor(h / 24);
+  return `${d}d ${h % 24}h`;
+}
+
+// Session age / cookie expiry / how long past sessions lasted.
+function sessionLine(account) {
+  const session = account.session || {};
+  const now = Date.now();
+  const start = Number(session.startedAt) || 0;
+  const ended = Number(session.endedAt) || 0;
+  const expires = Number(session.expiresAt) || 0;
+  const day = (ms) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  const when = (ms) => new Date(ms).toLocaleString();
+  const parts = [];
+  const tips = [];
+  if (ended && start) {
+    parts.push(`lasted ${fmtSpan(ended - start)}`);
+    tips.push(`Signed in ${when(start)}, session ended ${when(ended)}.`);
+  } else if (start) {
+    parts.push(`up ${fmtSpan(now - start)} · since ${day(start)}`);
+    tips.push(`Session running since ${when(start)}${session.estimatedStart ? ' (when the account was added)' : ''}.`);
+  }
+  if (expires) {
+    const left = expires - now;
+    parts.push(left > 0 ? `ends in ${fmtSpan(left)}` : 'cookie expired');
+    tips.push(`Cookie expiry date: ${when(expires)}. The provider can still end a session earlier.`);
+  } else {
+    tips.push(providerOf(account) !== 'claude'
+      ? `${providerName(providerOf(account))} sessions carry no expiry date; the provider can end them at any time.`
+      : 'Expiry date not seen yet — it is read at sign-in / re-login, or when Claude refreshes the cookie.');
+  }
+  const past = (session.lifetimes || []).filter((item) => Number(item.ms) > 0);
+  if (past.length) tips.push(`Past sessions lasted: ${past.map((item) => fmtSpan(item.ms)).join(', ')}.`);
+  if (!parts.length) return '';
+  return `<div class="mini-session ${ended ? 'ended' : ''}" title="${esc(tips.join(' '))}">⏱ ${esc(parts.join(' · '))}</div>`;
+}
+
 function renderAccounts() {
   const data = state.data;
   const healthy = data.accounts.filter((account) => account.status === 'healthy').length;
@@ -1186,12 +1395,12 @@ function renderAccounts() {
     <div class="page-head">
       <div>
         <h2>Connected accounts <span class="count-chip">${data.accounts.length}</span></h2>
-        <p>Use <strong>Sign in with browser</strong> to add a Claude or DeepSeek account automatically — or paste a session token under Add account.</p>
+        <p>Use <strong>Sign in with browser</strong> to add a Claude, DeepSeek, Z.ai, Qwen, or ChatGPT account automatically — or paste a session token under Add account.</p>
       </div>
       <div class="head-actions">
         <button class="btn ghost" data-action="import-accounts">${ICON.upload} Import</button>
         <button class="btn ghost" data-action="export-accounts">${ICON.download} Export</button>
-        <button class="btn ghost" data-action="browser-login" title="Open a Claude or DeepSeek sign-in window; the account is captured and added automatically">${ICON.browser} Sign in with browser</button>
+        <button class="btn ghost" data-action="browser-login" title="Open a provider sign-in window; the account is captured and added automatically">${ICON.browser} Sign in with browser</button>
         <button class="btn primary" data-action="add-account">${ICON.plus} Add account</button>
       </div>
     </div>
@@ -1229,7 +1438,7 @@ function renderAccounts() {
       <div class="card-head">
         <div>
           <h3>Token usage</h3>
-          <p>Estimated input, output, and cached tokens across successful and failed attempts.</p>
+          <p>Estimated input and output, tokens saved by continuing chats (♻), and cache reads when the AI reports them (⚡).</p>
         </div>
         <span class="pill subtle">estimated</span>
       </div>
@@ -1496,11 +1705,18 @@ function openImportAccounts() {
           const mode = $('#importMode', root).value;
           const verify = $('#importVerify', root).checked;
 
-          if (
-            mode === 'replace' &&
-            !window.confirm('Replace the entire account pool with this file?')
-          ) {
-            return;
+          let confirmPassword;
+          if (mode === 'replace' && state.data.accounts.length) {
+            const ok = await dangerConfirm({
+              title: 'Replace the whole account pool?',
+              message: 'Every connected account is removed and replaced with the accounts in this file.',
+              details: [`${state.data.accounts.length} current account${state.data.accounts.length === 1 ? '' : 's'} will be removed`],
+              confirmLabel: 'Replace accounts',
+              run: async (password) => {
+                confirmPassword = password;
+              },
+            });
+            if (!ok) return;
           }
 
           errorBox.classList.add('hidden');
@@ -1515,6 +1731,7 @@ function openImportAccounts() {
             const result = await api('/api/accounts/import', {
               method: 'POST',
               body,
+              ...(confirmPassword !== undefined ? { confirm: confirmPassword } : {}),
             });
             close();
             toast(
@@ -1553,8 +1770,12 @@ function openAddAccount() {
       <select id="accountProvider" name="provider">
         <option value="claude">Claude · claude.ai</option>
         <option value="deepseek">DeepSeek · chat.deepseek.com</option>
+        <option value="zai">Z.ai · chat.z.ai</option>
+        <option value="qwen">Qwen · chat.qwen.ai</option>
+        <option value="chatgpt">ChatGPT · chatgpt.com</option>
       </select>
     </label>
+    ${savedLoginFieldsHTML({ idPrefix: 'al' })}
     <div class="login-options">
       <div class="login-option featured">
         <h3>Sign in with browser</h3>
@@ -1571,6 +1792,9 @@ function openAddAccount() {
           <a class="btn ghost" href="/zelon-capture-extension.zip" download>Download extension</a>
           ${providerLoginLink('claude')}
           ${providerLoginLink('deepseek')}
+          ${providerLoginLink('zai')}
+          ${providerLoginLink('qwen')}
+          ${providerLoginLink('chatgpt')}
         </div>
         <small>Unzip → <code>chrome://extensions</code> → Developer mode → Load unpacked. After signing in: extension icon → <strong>Send current session</strong>.</small>
       </div>
@@ -1622,44 +1846,38 @@ function openAddAccount() {
         let provider = 'claude';
 
         function syncProvider() {
-          provider = providerSelect.value === 'deepseek' ? 'deepseek' : 'claude';
-          const label = providerName(provider);
+          provider = PROVIDER_META[providerSelect.value] ? providerSelect.value : 'claude';
+          const meta = PROVIDER_META[provider];
+          const label = meta.label;
           title.textContent = `Add ${label} account`;
-          subtitle.textContent =
-            provider === 'deepseek'
-              ? 'Sign in with the browser, or paste the chat.deepseek.com userToken.'
-              : 'Sign in with the browser, or paste a sessionKey cookie.';
-          browserNote.textContent = `Opens a ${label} sign-in window. Sign in and the account is captured and added automatically — no extra clicks.`;
+          subtitle.textContent = meta.subtitle;
+          browserNote.textContent = `Opens a ${label} sign-in window. Sign in and the account is captured and added automatically.`;
           openBrowserWindowBtn.textContent = `Open ${label} sign-in window`;
-          divider.textContent =
-            provider === 'deepseek' ? 'or paste a userToken' : 'or paste a sessionKey';
-          sessionLabel.textContent =
-            provider === 'deepseek' ? 'userToken (localStorage)' : 'sessionKey cookie';
-          nameInput.placeholder =
-            provider === 'deepseek' ? 'DeepSeek account 1' : 'Claude account 1';
-          if (provider === 'deepseek') {
-            sessionValue.placeholder =
-              'userToken value from chat.deepseek.com  (one per line to add several accounts)';
-            sessionHelp.innerHTML =
-              'DevTools → Application → Local Storage → https://chat.deepseek.com → <code>userToken</code> → copy the <code>value</code>. Paste one token per line to add multiple accounts.';
-            advanced.querySelector('input[name="orgId"]').closest('label').style.display = 'none';
-          } else {
-            sessionValue.placeholder =
-              'sk-ant-sid01-…  (one per line to add several accounts)';
-            sessionHelp.innerHTML =
-              'DevTools → Application → Cookies → claude.ai → <code>sessionKey</code>. Paste one key per line to add multiple accounts at once. Values are stored only in <code>data/db.json</code> on this machine.';
-            advanced.querySelector('input[name="orgId"]').closest('label').style.display = '';
-          }
+          divider.textContent = meta.divider;
+          sessionLabel.textContent = meta.tokenLabel;
+          sessionValue.placeholder = meta.placeholder;
+          nameInput.placeholder = `${label} account 1`;
+          sessionHelp.innerHTML = `${meta.hint}. Paste one value per line to add multiple accounts. Secrets stay on this machine.`;
+          advanced.querySelector('input[name="orgId"]').closest('label').style.display =
+            provider === 'claude' ? '' : 'none';
         }
 
         providerSelect.addEventListener('change', syncProvider);
         syncProvider();
 
         if (openBrowserWindowBtn) {
-          openBrowserWindowBtn.addEventListener('click', () => {
+          const readAddLogin = wireSavedLoginFields(root, 'al');
+          openBrowserWindowBtn.addEventListener('click', async () => {
             const name = $('#addAccountForm [name="name"]', root)?.value || '';
+            openBrowserWindowBtn.disabled = true;
+            let fill = '';
+            try {
+              fill = await autofillTicket(readAddLogin());
+            } catch (error) {
+              toast(error.message, 'error');
+            }
             close();
-            openSignin(name, provider);
+            openSignin(name, provider, fill);
           });
         }
         form.addEventListener('submit', async (event) => {
@@ -1677,10 +1895,7 @@ function openAddAccount() {
           const label = providerName(provider);
 
           if (keys.length === 0) {
-            errorBox.textContent =
-              provider === 'deepseek'
-                ? 'Paste at least one DeepSeek userToken.'
-                : 'Paste at least one sessionKey cookie.';
+            errorBox.textContent = `Paste at least one ${providerName(provider)} credential.`;
             errorBox.classList.remove('hidden');
             return;
           }
@@ -1754,7 +1969,7 @@ function openBrowserLoginOptions(prefillName = '') {
   const featuredTitle = remote ? 'Live sign-in window' : 'Automatic browser window';
   const featuredBody = remote
     ? 'Opens the router\u2019s sign-in window in a small centered popup. Sign in and the session is captured and added to the pool automatically \u2014 no extension, no extra clicks.'
-    : 'Opens a Claude or DeepSeek sign-in window on this machine. Sign in and the session is captured and added to the pool automatically \u2014 no extension, no extra clicks.';
+    : 'Opens a Claude, DeepSeek, Z.ai, Qwen, or ChatGPT sign-in window on this machine. Sign in and the session is captured automatically.';
   const featuredNote = remote
     ? 'The router runs headless, so a native window can\u2019t be shown \u2014 this opens a small live sign-in window instead. A fresh temporary Chrome profile is used, so you can add several accounts in a row.'
     : 'Best when the router runs on your PC. A fresh temporary Chrome profile is used, so you can add several accounts in a row.';
@@ -1763,7 +1978,7 @@ function openBrowserLoginOptions(prefillName = '') {
     <div class="modal-head">
       <div>
         <h2>Connection options</h2>
-        <p>Connect a Claude or DeepSeek browser session to this router.</p>
+        <p>Connect a Claude, DeepSeek, Z.ai, Qwen, or ChatGPT browser session.</p>
       </div>
       <button class="icon-btn" data-close aria-label="Close">${ICON.close}</button>
     </div>
@@ -1772,8 +1987,12 @@ function openBrowserLoginOptions(prefillName = '') {
       <select id="loginProvider">
         <option value="claude">Claude · claude.ai</option>
         <option value="deepseek">DeepSeek · chat.deepseek.com</option>
+        <option value="zai">Z.ai · chat.z.ai</option>
+        <option value="qwen">Qwen · chat.qwen.ai</option>
+        <option value="chatgpt">ChatGPT · chatgpt.com</option>
       </select>
     </label>
+    ${savedLoginFieldsHTML({ idPrefix: 'al' })}
     <div class="login-options">
       <div class="login-option featured">
         <h3>${featuredTitle}</h3>
@@ -1791,6 +2010,9 @@ function openBrowserLoginOptions(prefillName = '') {
           <a class="btn ghost" href="/zelon-capture-extension.zip" download>Download extension</a>
           ${providerLoginLink('claude')}
           ${providerLoginLink('deepseek')}
+          ${providerLoginLink('zai')}
+          ${providerLoginLink('qwen')}
+          ${providerLoginLink('chatgpt')}
         </div>
         <small>Unzip → <code>chrome://extensions</code> → Developer mode → Load unpacked. After signing in: extension icon → <strong>Send current session</strong>.</small>
       </div>
@@ -1811,25 +2033,142 @@ function openBrowserLoginOptions(prefillName = '') {
       wide: true,
       onMount({ root, close }) {
         const providerSelect = $('#loginProvider', root);
-        $('#openRemoteLogin', root).addEventListener('click', () => {
-          const provider = providerSelect.value === 'deepseek' ? 'deepseek' : 'claude';
+        const readLogin = wireSavedLoginFields(root, 'al');
+        $('#openRemoteLogin', root).addEventListener('click', async () => {
+          const provider = PROVIDER_META[providerSelect.value] ? providerSelect.value : 'claude';
+          let fill = '';
+          try {
+            fill = await autofillTicket(readLogin());
+          } catch (error) {
+            toast(error.message, 'error');
+          }
           close();
-          openRemoteLoginTab(prefillName, provider);
+          openRemoteLoginTab(prefillName, provider, '', fill);
         });
-        $('#openBrowserWindow', root).addEventListener('click', () => {
-          const provider = providerSelect.value === 'deepseek' ? 'deepseek' : 'claude';
+        $('#openBrowserWindow', root).addEventListener('click', async (event) => {
+          const provider = PROVIDER_META[providerSelect.value] ? providerSelect.value : 'claude';
+          event.currentTarget.disabled = true;
+          let fill = '';
+          try {
+            fill = await autofillTicket(readLogin());
+          } catch (error) {
+            toast(error.message, 'error');
+          }
           close();
-          openSignin(prefillName, provider);
+          openSignin(prefillName, provider, fill);
         });
       },
     },
   );
 }
 
-function openRemoteLoginTab(prefillName = '', provider = 'claude') {
+function savedLoginFieldsHTML({ email = '', hasPassword = false, idPrefix = 'sl' } = {}) {
+  return `
+    <div class="saved-login">
+      <div class="saved-login-head">
+        <strong>Saved login <span class="muted">(optional)</span></strong>
+        <small>Fills the sign-in form for you. You still solve the captcha / OTP.</small>
+      </div>
+      <div class="saved-login-grid">
+        <label class="field"><span>Email</span>
+          <input id="${idPrefix}Email" type="email" autocomplete="off" spellcheck="false" placeholder="name@example.com" value="${esc(email)}">
+        </label>
+        <label class="field"><span>Password</span>
+          <div class="pw-wrap">
+            <input id="${idPrefix}Password" type="password" autocomplete="new-password" placeholder="${hasPassword ? '•••••••• saved — leave empty to keep' : 'Account password'}">
+            <button class="btn ghost small" type="button" id="${idPrefix}Eye" aria-label="Show password">Show</button>
+          </div>
+        </label>
+      </div>
+      <div class="saved-login-foot">
+        <label class="check"><input id="${idPrefix}Save" type="checkbox" checked> <span>Save for next time (encrypted on the router)</span></label>
+        ${hasPassword ? `<button class="btn ghost small" type="button" id="${idPrefix}Forget">Forget saved password</button>` : ''}
+      </div>
+    </div>`;
+}
+
+function wireSavedLoginFields(root, idPrefix = 'sl') {
+  const eye = $(`#${idPrefix}Eye`, root);
+  const pw = $(`#${idPrefix}Password`, root);
+  eye?.addEventListener('click', () => {
+    const show = pw.type === 'password';
+    pw.type = show ? 'text' : 'password';
+    eye.textContent = show ? 'Hide' : 'Show';
+  });
+  return () => ({
+    email: $(`#${idPrefix}Email`, root)?.value.trim() || '',
+    password: pw?.value || '',
+    save: Boolean($(`#${idPrefix}Save`, root)?.checked),
+  });
+}
+
+async function autofillTicket(details) {
+  if (!details || (!details.email && !details.password)) return '';
+  const result = await api('/api/login/autofill', { method: 'POST', body: details });
+  return result.id;
+}
+
+function openReloginModal(account) {
+  const provider = providerOf(account);
+  const email = account.loginEmail || '';
+  openModal(
+    `
+    <div class="modal-head">
+      <div>
+        <h2>Re-login</h2>
+        <p>${esc(account.name)} · ${esc(providerName(provider))}. Only the session is refreshed — settings, stats and chats stay.</p>
+      </div>
+      <button class="icon-btn" data-close aria-label="Close">${ICON.close}</button>
+    </div>
+    ${savedLoginFieldsHTML({ email, hasPassword: account.hasPassword, idPrefix: 'rl' })}
+    <div class="modal-actions">
+      <button class="btn ghost" type="button" data-close>Cancel</button>
+      <button class="btn primary" type="button" id="rlStart">${ICON.refresh}<span>Start re-login</span></button>
+    </div>`,
+    {
+      onMount({ root, close }) {
+        const read = wireSavedLoginFields(root, 'rl');
+        $('#rlForget', root)?.addEventListener('click', async (event) => {
+          const button = event.currentTarget;
+          button.disabled = true;
+          try {
+            await api(`/api/accounts/${encodeURIComponent(account.id)}`, { method: 'PATCH', body: { clearPassword: true } });
+            toast('Saved password removed.', 'success');
+            await refresh();
+            close();
+          } catch (error) {
+            toast(error.message, 'error');
+            button.disabled = false;
+          }
+        });
+        $('#rlStart', root).addEventListener('click', async (event) => {
+          const button = event.currentTarget;
+          button.disabled = true;
+          const details = read();
+          try {
+            // Saved details are used by the router itself; only new ones need a ticket.
+            const changed = (details.email && details.email !== (account.loginEmail || '')) || details.password;
+            const fill = changed ? await autofillTicket(details) : '';
+            close();
+            if (isRemoteDashboard()) openRemoteLoginTab(account.name, provider, account.id, fill);
+            else startBrowserLoginFlow(account.name, provider, account.id, fill);
+          } catch (error) {
+            toast(error.message, 'error');
+            button.disabled = false;
+          }
+        });
+      },
+    },
+  );
+}
+
+function openRemoteLoginTab(prefillName = '', provider = 'claude', accountId = '', autofillId = '') {
   const params = new URLSearchParams();
   if (String(prefillName).trim()) params.set('name', String(prefillName).trim());
-  params.set('provider', provider === 'deepseek' ? 'deepseek' : 'claude');
+  if (accountId) params.set('account', accountId);
+  // An id for one-time sign-in details kept on the server, never the details themselves.
+  if (autofillId) params.set('fill', autofillId);
+  params.set('provider', PROVIDER_META[provider] ? provider : 'claude');
   params.set('compact', '1');
   const url = `/remote-login.html?${params.toString()}`;
   // Open as a compact, centered popup window (the VPS equivalent of the local
@@ -1862,16 +2201,16 @@ function isRemoteDashboard() {
 // on the same machine as the router (local), or a compact live sign-in popup
 // window when the router is headless (VPS / Docker) where a native window is
 // invisible.
-function openSignin(prefillName = '', provider = 'claude') {
+function openSignin(prefillName = '', provider = 'claude', autofillId = '') {
   if (isRemoteDashboard()) {
-    openRemoteLoginTab(prefillName, provider);
+    openRemoteLoginTab(prefillName, provider, '', autofillId);
     toast('Router is headless — opening the compact sign-in window.', 'info');
     return;
   }
-  startBrowserLoginFlow(prefillName, provider);
+  startBrowserLoginFlow(prefillName, provider, '', autofillId);
 }
 
-function startBrowserLoginFlow(prefillName = '', provider = 'claude') {
+function startBrowserLoginFlow(prefillName = '', provider = 'claude', accountId = '', autofillId = '') {
   const label = providerName(provider);
   let loginId = null;
   let poller = null;
@@ -2002,7 +2341,7 @@ function startBrowserLoginFlow(prefillName = '', provider = 'claude') {
           try {
             const result = await api('/api/login/browser', {
               method: 'POST',
-              body: { name: prefillName, provider },
+              body: { name: prefillName, provider, ...(accountId ? { accountId } : {}), ...(autofillId ? { autofillId } : {}) },
             });
             loginId = result.login.id;
 
@@ -2016,7 +2355,7 @@ function startBrowserLoginFlow(prefillName = '', provider = 'claude') {
             setState(
               'waiting',
               `Waiting for ${result.login.browser || 'Chrome'} sign-in…`,
-              `Sign in to ${provider === 'deepseek' ? 'chat.deepseek.com' : 'claude.ai'} in the window that just opened. Keep it open — this panel detects the session automatically.`,
+              `Sign in to ${providerName(provider)} in the window that just opened. Keep it open — this panel detects the session automatically.`,
               'A fresh temporary Chrome profile is used, so you can add several accounts one after another.',
             );
             poll();
@@ -2041,36 +2380,45 @@ function openTestResult(result) {
   const provider = providerOf(account);
   const refreshed = result.usageRefreshed === true;
   const subtitle =
-    provider === 'deepseek'
-      ? 'DeepSeek token verified · models synced'
+    provider !== 'claude'
+      ? `${providerName(provider)} session verified · models synced`
       : refreshed
         ? 'Cookies refreshed · organization verified · models synced · usage pinged'
         : 'Cookies refreshed · organization verified · models synced';
-  const orgs = Array.isArray(result.organizations) && result.organizations.length
-    ? result.organizations.map((o) => `${esc(o.name)} · ${esc(o.capabilities?.join(', ') || '')}`).join(' · ')
-    : '';
+  const orgs = Array.isArray(result.organizations) ? result.organizations : [];
+  const orgHTML = orgs
+    .map(
+      (o) => `<div class="test-org">
+        <span class="test-org-name">${esc(o.name)}</span>
+        <span class="test-org-caps">${(o.capabilities || []).map((c) => `<span class="pill subtle">${esc(String(c).replace(/_/g, ' '))}</span>`).join('')}</span>
+      </div>`,
+    )
+    .join('');
   openModal(
     `
     <div class="modal-head">
       <div>
-        <h2>Session test · ${esc(account.name || `${providerName(provider)} account`)}</h2>
-        <p>${esc(subtitle)}</p>
+        <h2 class="test-title">Session test</h2>
+        <p class="test-account">${esc(account.name || `${providerName(provider)} account`)}</p>
+        <p class="test-sub">${esc(subtitle)}</p>
       </div>
       <button class="icon-btn" data-close aria-label="Close">${ICON.close}</button>
     </div>
-    ${result.warning ? `<div class="callout warn" style="margin:0 0 14px">${esc(result.warning)}</div>` : ''}
-    ${orgs ? `<div class="small-empty" style="margin:0 0 14px">Organization · ${orgs}</div>` : ''}
-    ${
-      provider === 'deepseek'
-        ? '<div class="small-empty" style="margin:0 0 14px">DeepSeek free web accounts do not expose usage windows.</div>'
-        : `<div class="usage-account">
-      <div class="usage-top">
-        <strong>Usage meters</strong>
-        <span class="pill subtle">${esc(account.usage?.representativeClaim?.replace('_', ' ') || (account.usage ? account.usage.type || 'within limit' : 'no usage data'))}</span>
-      </div>
-      ${usageMetersHTML(account, { detail: true })}
-    </div>`
-    }
+    <div class="test-body">
+      ${result.warning ? `<div class="callout warn">${esc(result.warning)}</div>` : ''}
+      ${orgHTML ? `<div class="test-section"><div class="test-label">Organization</div>${orgHTML}</div>` : ''}
+      ${
+        provider !== 'claude'
+          ? `<div class="small-empty">${esc(providerName(provider))} free web accounts do not expose usage windows.</div>`
+          : `<div class="usage-account">
+        <div class="usage-top">
+          <strong>Usage meters</strong>
+          <span class="pill subtle">${esc(String(account.usage?.representativeClaim || (account.usage ? account.usage.type || 'within limit' : 'no usage data')).replace(/_/g, ' '))}</span>
+        </div>
+        ${usageMetersHTML(account, { detail: true })}
+      </div>`
+      }
+    </div>
     <div class="modal-actions">
       <button class="btn ghost" type="button" data-close>Close</button>
     </div>
@@ -2091,7 +2439,9 @@ function keysTable(keys) {
           <tr>
             <th>Name</th>
             <th>Key</th>
-            <th>Requests</th>
+            <th>Today</th>
+            <th>Tokens</th>
+            <th>Memory</th>
             <th>Last used</th>
             <th>Created</th>
             <th class="right">Actions</th>
@@ -2104,12 +2454,16 @@ function keysTable(keys) {
             <tr>
               <td data-label="Name"><strong>${esc(key.name)}</strong></td>
               <td data-label="Key" class="mono small">${esc(key.prefix)}</td>
-              <td data-label="Requests" class="mono">${fmtNum(key.requests)}</td>
+              <td data-label="Today" class="mono">${fmtNum(key.usage?.dayRequests || 0)}${key.limits?.daily ? ` <span class="muted">/ ${fmtNum(key.limits.daily)}</span>` : ''}${key.limits?.models?.length ? ` <span class="mem-pill" title="${esc(key.limits.models.join(', '))}">${key.limits.models.length} model${key.limits.models.length === 1 ? '' : 's'}</span>` : ''}</td>
+              <td data-label="Tokens" class="mono small">↑ ${fmtNum(key.usage?.inputTokens || 0)} · ↓ ${fmtNum(key.usage?.outputTokens || 0)}${key.usage?.toolCalls ? ` <span class="muted">· ${fmtNum(key.usage.toolCalls)} tools</span>` : ''}</td>
+              <td data-label="Memory">${key.memory === false ? '<span class="muted">off</span>' : `<span class="mem-pill">${fmtNum(key.memoryCount || 0)} saved</span>`}</td>
               <td data-label="Last used" class="muted">${esc(timeAgo(key.lastUsedAt))}</td>
               <td data-label="Created" class="muted">${esc(timeAgo(key.createdAt))}</td>
               <td data-label="Actions">
                 <div class="actions">
-                  <button class="icon-btn danger" data-action="delete-key" data-id="${esc(key.id)}" title="Revoke key" aria-label="Revoke key">${ICON.trash}</button>
+                  <button class="act-btn" type="button" data-action="key-limits" data-id="${esc(key.id)}" title="Limits and usage" aria-label="Limits and usage">${ICON.sliders || ICON.edit}<span>Limits</span></button>
+                  <button class="act-btn" type="button" data-action="key-memory" data-id="${esc(key.id)}" title="Memory and history" aria-label="Memory and history">${ICON.memory}<span>Memory</span></button>
+                  <button class="act-btn act-danger" type="button" data-action="delete-key" data-id="${esc(key.id)}" title="Revoke key" aria-label="Revoke key">${ICON.trash}<span>Revoke</span></button>
                 </div>
               </td>
             </tr>`,
@@ -2118,6 +2472,451 @@ function keysTable(keys) {
         </tbody>
       </table>
     </div>`;
+}
+
+/* ============================================================
+   Combos page
+   ============================================================ */
+
+function modelDisplayName(id) {
+  const model = catalogModels().find((m) => m.id === id || m.web === id);
+  return model?.name || id;
+}
+
+function renderCombosPage() {
+  const settings = state.data.settings;
+  const combos = settings.combos || [];
+  const smart = settings.smartFallback !== false;
+  $('#view').innerHTML = `
+    <div class="page-head">
+      <div>
+        <h2>Combos <span class="count-chip">${combos.length}</span></h2>
+        <p>Named model lists the router tries in order. Pick a combo anywhere you pick a model.</p>
+      </div>
+      <button class="btn primary" type="button" id="comboCreate">${ICON.plus} New combo</button>
+    </div>
+
+    <div class="card route-card">
+      <div class="route-top">
+        <div>
+          <h3>Smart fallback</h3>
+          <p>When a model fails on every account, the router moves to the closest model instead of returning an error.</p>
+        </div>
+        <label class="switch-lg" title="Smart fallback">
+          <input type="checkbox" id="smartToggle" role="switch" ${smart ? 'checked' : ''}>
+          <span></span>
+        </label>
+      </div>
+      <ol class="route-flow">
+        <li><span>1</span><div><strong>Your model, every account</strong><small>Tried on each account that has it.</small></div></li>
+        <li><span>2</span><div><strong>Same AI, closest model</strong><small>Same family first, e.g. another Sonnet.</small></div></li>
+        <li><span>3</span><div><strong>Other AIs</strong><small>The closest model of another provider.</small></div></li>
+        <li class="vision"><span>${ICON.image || '◎'}</span><div><strong>Images</strong><small>Always sent to a model that can see them.</small></div></li>
+      </ol>
+    </div>
+
+    <div class="combo-grid">
+      ${
+        combos.length
+          ? combos.map(comboCardHTML).join('')
+          : `<div class="card empty-combos">
+              <h3>No combos yet</h3>
+              <p>Example: <strong>Coding</strong> = DeepSeek Expert → Sonnet 5.5 → DeepSeek Chat.</p>
+              <button class="btn primary" type="button" data-combo-new>${ICON.plus} Create your first combo</button>
+            </div>`
+      }
+    </div>
+  `;
+
+  $('#comboCreate').addEventListener('click', () => openComboEditor(null));
+  $('#view').querySelector('[data-combo-new]')?.addEventListener('click', () => openComboEditor(null));
+  $('#smartToggle').addEventListener('change', async (event) => {
+    try {
+      const result = await api('/api/settings', { method: 'PUT', body: { smartFallback: event.target.checked } });
+      state.data.settings = result.settings;
+      toast(event.target.checked ? 'Smart fallback on' : 'Smart fallback off', 'success');
+    } catch (error) {
+      event.target.checked = !event.target.checked;
+      toast(error.message, 'error');
+    }
+  });
+  $('#view').querySelectorAll('[data-combo-act]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const combo = (state.data.settings.combos || []).find((item) => item.id === button.dataset.id);
+      if (!combo) return;
+      const act = button.dataset.comboAct;
+      if (act === 'edit') openComboEditor(combo);
+      if (act === 'copy') {
+        await copyText(`combo/${combo.id}`);
+        toast('Model id copied', 'success');
+      }
+      if (act === 'try') {
+        state.chat.model = `combo/${combo.id}`;
+        navigate('playground');
+      }
+      if (act === 'delete') {
+        const ok = await dangerConfirm({
+          title: `Delete combo "${combo.name}"?`,
+          message: `Apps or chats that use combo/${combo.id} will get an error until they pick another model.`,
+          details: combo.models.map((id, i) => `${i + 1}. ${modelDisplayName(id)}`),
+          confirmLabel: 'Delete combo',
+          run: (password) => api(`/api/combos/${encodeURIComponent(combo.id)}`, { method: 'DELETE', confirm: password }),
+        });
+        if (ok) {
+          toast('Combo deleted', 'success');
+          if (state.chat.model === `combo/${combo.id}`) state.chat.model = 'auto';
+          await refresh();
+        }
+      }
+    });
+  });
+}
+
+function comboCardHTML(combo) {
+  const steps = combo.models
+    .map((id, i) => `<span class="chain-step"><b>${i + 1}</b>${esc(modelDisplayName(id))}<small>${esc(modelProviderLabel(id))}</small></span>`)
+    .join('<span class="chain-arrow" aria-hidden="true">→</span>');
+  return `
+    <article class="card combo-card">
+      <header>
+        <div>
+          <h3>${esc(combo.name)}</h3>
+          <button type="button" class="combo-idchip" data-combo-act="copy" data-id="${esc(combo.id)}" title="Copy model id">combo/${esc(combo.id)} ${ICON.copy || ''}</button>
+        </div>
+        <span class="combo-badge ${combo.fallback !== false ? 'on' : ''}">${combo.fallback !== false ? 'Then smart fallback' : 'Only these models'}</span>
+      </header>
+      <div class="chain">${steps}</div>
+      <footer>
+        <button type="button" class="btn ghost tiny" data-combo-act="try" data-id="${esc(combo.id)}">Try in Playground</button>
+        <span class="spacer"></span>
+        <button type="button" class="act-btn" data-combo-act="edit" data-id="${esc(combo.id)}">${ICON.edit || ''}<span>Edit</span></button>
+        <button type="button" class="act-btn act-danger" data-combo-act="delete" data-id="${esc(combo.id)}">${ICON.trash}<span>Delete</span></button>
+      </footer>
+    </article>`;
+}
+
+function openComboEditor(existing) {
+  const draft = existing
+    ? { name: existing.name, models: [...existing.models], fallback: existing.fallback !== false }
+    : { name: '', models: [], fallback: true };
+  const models = catalogModels();
+
+  const stepsHTML = () =>
+    draft.models.length
+      ? draft.models
+          .map(
+            (id, i) => `<li class="combo-step">
+              <span class="combo-num">${i + 1}</span>
+              <span class="combo-model"><strong>${esc(modelDisplayName(id))}</strong><small>${esc(modelProviderLabel(id))}${modelLooksVision(id) ? ' · reads images' : ''}${models.some((m) => m.id === id || m.web === id) ? '' : ' · not on any account'}</small></span>
+              <span class="combo-tools">
+                <button type="button" class="combo-btn" data-op="up" data-i="${i}" aria-label="Move up" ${i === 0 ? 'disabled' : ''}>↑</button>
+                <button type="button" class="combo-btn" data-op="down" data-i="${i}" aria-label="Move down" ${i === draft.models.length - 1 ? 'disabled' : ''}>↓</button>
+                <button type="button" class="combo-btn danger" data-op="remove" data-i="${i}" aria-label="Remove">×</button>
+              </span>
+            </li>`,
+          )
+          .join('')
+      : '<li class="combo-empty">No models yet — add the first one below.</li>';
+  const optionsHTML = () =>
+    models
+      .filter((m) => !draft.models.includes(m.id))
+      .map((m) => `<option value="${esc(m.id)}">${esc(m.name || m.id)} · ${esc(modelProviderLabel(m.id))}</option>`)
+      .join('');
+
+  openModal(
+    `
+    <div class="modal-head">
+      <div>
+        <h2>${existing ? 'Edit combo' : 'New combo'}</h2>
+        <p>Models run top to bottom. Each one is tried on every account that has it before the next.</p>
+      </div>
+      <button class="icon-btn" data-close aria-label="Close">${ICON.close}</button>
+    </div>
+    <form id="comboForm" class="combo-form">
+      <label class="field"><span>Name</span><input id="cfName" maxlength="40" placeholder="e.g. Coding" value="${esc(draft.name)}" required></label>
+      <div class="cf-id">Model id: <code id="cfId">combo/${esc(comboSlugClient(draft.name) || '…')}</code></div>
+      <div class="cf-label">Models in order</div>
+      <ol class="combo-steps" id="cfSteps">${stepsHTML()}</ol>
+      <div class="combo-add">
+        <select id="cfAdd" aria-label="Model to add">${optionsHTML()}</select>
+        <button type="button" class="btn ghost" id="cfAddBtn">${ICON.plus} Add</button>
+      </div>
+      <label class="checkline"><input type="checkbox" id="cfFallback" ${draft.fallback ? 'checked' : ''}> When all of these fail, continue with smart fallback</label>
+      <div class="form-error hidden" id="cfError"></div>
+    </form>
+    <div class="modal-actions">
+      <button class="btn ghost" type="button" data-close>Cancel</button>
+      <button class="btn primary" type="submit" form="comboForm">${existing ? 'Save changes' : 'Create combo'}</button>
+    </div>
+  `,
+    {
+      onMount({ root, close }) {
+        const steps = $('#cfSteps', root);
+        const add = $('#cfAdd', root);
+        const redraw = () => {
+          steps.innerHTML = stepsHTML();
+          add.innerHTML = optionsHTML();
+          $('#cfAddBtn', root).disabled = !add.options.length || draft.models.length >= 8;
+        };
+        redraw();
+        $('#cfName', root).addEventListener('input', (event) => {
+          draft.name = event.target.value;
+          $('#cfId', root).textContent = `combo/${comboSlugClient(draft.name) || '…'}`;
+        });
+        $('#cfAddBtn', root).addEventListener('click', () => {
+          if (add.value && !draft.models.includes(add.value) && draft.models.length < 8) draft.models.push(add.value);
+          redraw();
+        });
+        steps.addEventListener('click', (event) => {
+          const button = event.target.closest('[data-op]');
+          if (!button) return;
+          const i = Number(button.dataset.i);
+          if (button.dataset.op === 'up' && i > 0) [draft.models[i - 1], draft.models[i]] = [draft.models[i], draft.models[i - 1]];
+          if (button.dataset.op === 'down' && i < draft.models.length - 1) [draft.models[i + 1], draft.models[i]] = [draft.models[i], draft.models[i + 1]];
+          if (button.dataset.op === 'remove') draft.models.splice(i, 1);
+          redraw();
+        });
+        $('#comboForm', root).addEventListener('submit', async (event) => {
+          event.preventDefault();
+          const errorBox = $('#cfError', root);
+          errorBox.classList.add('hidden');
+          draft.fallback = $('#cfFallback', root).checked;
+          if (!draft.name.trim() || !draft.models.length) {
+            errorBox.textContent = 'Give the combo a name and at least one model.';
+            errorBox.classList.remove('hidden');
+            return;
+          }
+          try {
+            await api(existing ? `/api/combos/${encodeURIComponent(existing.id)}` : '/api/combos', {
+              method: existing ? 'PUT' : 'POST',
+              body: draft,
+            });
+            close();
+            toast(existing ? 'Combo saved' : 'Combo created', 'success');
+            await refresh();
+          } catch (error) {
+            errorBox.textContent = error.message;
+            errorBox.classList.remove('hidden');
+          }
+        });
+      },
+    },
+  );
+}
+
+/* ============================================================
+   Memory page
+   ============================================================ */
+
+function renderMemoryPage() {
+  const keys = state.data.keys || [];
+  if (!keys.length) {
+    $('#view').innerHTML = `
+      <div class="card empty-combos">
+        <h3>No API keys yet</h3>
+        <p>Memory and chat history are kept per API key. Create a key first.</p>
+        <button class="btn primary" type="button" data-nav="keys">Go to API keys</button>
+      </div>`;
+    return;
+  }
+  if (!keys.some((key) => key.id === state.memoryKey)) state.memoryKey = keys[0].id;
+  const key = keys.find((item) => item.id === state.memoryKey);
+
+  $('#view').innerHTML = `
+    <div class="memory-layout">
+      <aside class="card mem-keys">
+        <div class="mem-keys-head">API keys</div>
+        <select class="mem-key-select" id="memKeySelect" aria-label="API key">
+          ${keys.map((k) => `<option value="${esc(k.id)}" ${k.id === key.id ? 'selected' : ''}>${esc(k.name)} · ${fmtNum(k.memoryCount || 0)} notes</option>`).join('')}
+        </select>
+        <div class="mem-key-list">
+          ${keys
+            .map(
+              (k) => `<button type="button" class="mem-key ${k.id === key.id ? 'active' : ''}" data-mem-key="${esc(k.id)}">
+                <span class="mem-key-name">${esc(k.name)}</span>
+                <span class="mem-key-meta">${k.memory === false ? 'memory off' : `${fmtNum(k.memoryCount || 0)} notes`} · ${esc(k.prefix)}</span>
+              </button>`,
+            )
+            .join('')}
+        </div>
+      </aside>
+
+      <section class="mem-main">
+        <div class="card mem-hero">
+          <div class="mem-hero-top">
+            <div>
+              <h3>${esc(key.name)}</h3>
+              <p>Only requests made with this key see these notes and this key's chat history.</p>
+            </div>
+            <label class="switch-lg" title="Use saved memory in replies">
+              <input type="checkbox" id="memEnabled" role="switch" ${key.memory !== false ? 'checked' : ''}>
+              <span></span>
+            </label>
+          </div>
+          <div class="mem-hero-actions">
+            <button class="btn ghost tiny" type="button" id="memClearHistory">Clear chat history</button>
+            <button class="btn ghost tiny danger-text" type="button" id="memClearAll">Delete all notes</button>
+          </div>
+        </div>
+
+        <div class="card mem-card">
+          <h3>Add a note</h3>
+          <form class="mem-add" id="memAdd">
+            <textarea id="memText" rows="2" maxlength="1000" placeholder="Something to remember, e.g. “Reply in Roman Urdu” or “Customer prefers short answers”"></textarea>
+            <div class="mem-add-row">
+              <input id="memUser" placeholder="User id (optional — empty = everyone on this key)" maxlength="128" autocomplete="off">
+              <button class="btn primary" type="submit">Save note</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card mem-card">
+          <div class="mem-list-head">
+            <h3>Saved notes</h3>
+            <input id="memSearch" class="mem-search" placeholder="Search notes or users" autocomplete="off">
+          </div>
+          <div id="memList" class="mem-list"><div class="small-empty">Loading…</div></div>
+        </div>
+
+        <details class="card mem-card mem-help">
+          <summary>Use memory from your app</summary>
+          <pre class="mono small">POST /v1/chat/completions
+  "user": "customer-42",            ← keeps each person's history apart
+  "session_id": "chat-1",           ← one conversation (optional)
+  "remember": "Likes short replies" ← save a note while chatting
+  "memory": false                   ← skip memory for one request
+
+GET    /v1/memory?user=customer-42
+POST   /v1/memory   {"user":"customer-42","content":"..."}
+DELETE /v1/memory/&lt;id&gt;?user=customer-42
+DELETE /v1/history?user=customer-42   ← forget that user's chats</pre>
+        </details>
+      </section>
+    </div>
+  `;
+
+  const base = `/api/keys/${encodeURIComponent(key.id)}`;
+  let scopes = [];
+  const list = $('#memList');
+
+  const draw = () => {
+    const q = ($('#memSearch')?.value || '').trim().toLowerCase();
+    const groups = scopes
+      .map((scope) => ({
+        ...scope,
+        items: scope.items.filter((item) => !q || item.content.toLowerCase().includes(q) || String(scope.user || 'everyone').toLowerCase().includes(q)),
+      }))
+      .filter((scope) => scope.items.length)
+      .sort((a, b) => (a.user ? 1 : 0) - (b.user ? 1 : 0));
+    if (!groups.length) {
+      list.innerHTML = q
+        ? '<div class="small-empty">No notes match your search.</div>'
+        : '<div class="small-empty">No notes yet. Add one above, or send <code>"remember"</code> in a chat request.</div>';
+      return;
+    }
+    list.innerHTML = groups
+      .map(
+        (scope) => `<div class="mem-group">
+          <div class="mem-group-head">${scope.user ? `User <code>${esc(scope.user)}</code>` : 'Everyone on this key'} <span class="muted">· ${scope.items.length}</span></div>
+          ${scope.items
+            .map(
+              (item) => `<div class="mem-item"><span>${esc(item.content)}</span><small>${esc(item.source || '')} · ${esc(timeAgo(item.created_at))}</small><button type="button" class="combo-btn danger" data-del-mem="${esc(item.id)}" data-user="${esc(scope.user || '')}" aria-label="Delete note">×</button></div>`,
+            )
+            .join('')}
+        </div>`,
+      )
+      .join('');
+  };
+
+  const load = async () => {
+    try {
+      const data = await api(`${base}/memory`);
+      scopes = data.scopes;
+      draw();
+    } catch (error) {
+      list.innerHTML = `<div class="callout warn">${esc(error.message)}</div>`;
+    }
+  };
+  load();
+
+  const pick = (id) => {
+    state.memoryKey = id;
+    renderMemoryPage();
+  };
+  $('#view').querySelectorAll('[data-mem-key]').forEach((button) => button.addEventListener('click', () => pick(button.dataset.memKey)));
+  $('#memKeySelect').addEventListener('change', (event) => pick(event.target.value));
+  $('#memSearch').addEventListener('input', draw);
+
+  $('#memEnabled').addEventListener('change', async (event) => {
+    try {
+      await api(`${base}/memory`, { method: 'PATCH', body: { memory: event.target.checked } });
+      key.memory = event.target.checked;
+      toast(event.target.checked ? 'Memory on for this key' : 'Memory off for this key', 'success');
+    } catch (error) {
+      event.target.checked = !event.target.checked;
+      toast(error.message, 'error');
+    }
+  });
+
+  $('#memAdd').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const content = $('#memText').value.trim();
+    if (!content) return;
+    try {
+      await api(`${base}/memory`, { method: 'POST', body: { content, user: $('#memUser').value.trim() } });
+      $('#memText').value = '';
+      toast('Note saved', 'success');
+      load();
+      refresh({ background: true });
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  });
+
+  list.addEventListener('click', async (event) => {
+    const del = event.target.closest('[data-del-mem]');
+    if (!del) return;
+    const text = del.closest('.mem-item')?.querySelector('span')?.textContent || '';
+    const ok = await dangerConfirm({
+      title: 'Delete this note?',
+      message: 'The router stops adding it to replies for this key.',
+      details: [text.length > 140 ? `${text.slice(0, 140)}…` : text, del.dataset.user ? `User: ${del.dataset.user}` : 'For everyone on this key'],
+      confirmLabel: 'Delete note',
+      run: (password) => api(`${base}/memory/${encodeURIComponent(del.dataset.delMem)}`, { method: 'DELETE', confirm: password }),
+    });
+    if (ok) {
+      toast('Note deleted', 'success');
+      load();
+    }
+  });
+
+  $('#memClearAll').addEventListener('click', async () => {
+    const total = scopes.reduce((sum, scope) => sum + scope.items.length, 0);
+    const ok = await dangerConfirm({
+      title: `Delete all notes of "${key.name}"?`,
+      message: 'Every saved note for this key and all of its users is deleted.',
+      details: [`${total} note${total === 1 ? '' : 's'}`, `${scopes.filter((scope) => scope.user).length} user${scopes.filter((scope) => scope.user).length === 1 ? '' : 's'} with their own notes`],
+      confirmLabel: 'Delete all notes',
+      run: (password) => api(`${base}/memory`, { method: 'DELETE', confirm: password }),
+    });
+    if (ok) {
+      toast('All notes deleted', 'success');
+      load();
+    }
+  });
+
+  $('#memClearHistory').addEventListener('click', async () => {
+    const ok = await dangerConfirm({
+      title: `Clear chat history of "${key.name}"?`,
+      message: 'Remembered conversations are forgotten, so the next requests start fresh chats. Notes are kept.',
+      confirmLabel: 'Clear history',
+      run: async (password) => {
+        const result = await api(`${base}/history`, { method: 'DELETE', confirm: password });
+        toast(`Chat history cleared (${result.removed})`, 'success');
+      },
+    });
+    if (!ok) return;
+  });
 }
 
 function renderKeys() {
@@ -2137,7 +2936,7 @@ function renderKeys() {
       <div class="endpoint-left">
         <span class="eyebrow"><span class="live-dot"></span> OpenAI base URL</span>
         <div class="endpoint-url mono">${esc(base)}</div>
-        <p>Use this as <code>baseURL</code> in any OpenAI SDK, then pass a key below.</p>
+        <p>OpenAI-compatible (with tool calling) at <code>/v1/chat/completions</code>, and Anthropic-compatible at <code>/v1/messages</code> for Claude Code.</p>
       </div>
       <button class="btn ghost" data-action="copy-base">${ICON.copy} Copy</button>
     </div>
@@ -2190,7 +2989,101 @@ reply = client.chat.completions.create(
 print(reply.choices[0].message.content)</pre>
       </div>
     </div>
+
+    <div class="grid-2">
+      <div class="card snippet-card">
+        <div class="card-head">
+          <div><h3>Claude Code</h3><p>Agent mode with tools (read, edit, run). Set these, then run <code>claude</code>.</p></div>
+        </div>
+        <pre># macOS / Linux
+export ANTHROPIC_BASE_URL="${esc(base.replace(/\/v1\/?$/, ''))}"
+export ANTHROPIC_AUTH_TOKEN="sk-zr-YOUR_KEY"
+export ANTHROPIC_MODEL="claude-sonnet-5-5"
+export ANTHROPIC_SMALL_FAST_MODEL="claude-haiku-5-5"
+claude
+
+# Windows PowerShell
+$env:ANTHROPIC_BASE_URL="${esc(base.replace(/\/v1\/?$/, ''))}"
+$env:ANTHROPIC_AUTH_TOKEN="sk-zr-YOUR_KEY"
+claude</pre>
+      </div>
+      <div class="card snippet-card">
+        <div class="card-head">
+          <div><h3>VS Code &amp; IDEs</h3><p>Cline, Roo Code, Continue, Kilo, Cursor… choose “OpenAI Compatible”.</p></div>
+        </div>
+        <pre>Provider:  OpenAI Compatible
+Base URL:  ${esc(base)}
+API key:   sk-zr-YOUR_KEY
+Model:     claude-sonnet-5-5   (or auto / a combo)
+
+Tool calling / agent mode: supported
+(tools are sent to the model and its calls
+ come back as normal tool_calls)</pre>
+      </div>
+    </div>
   `;
+}
+
+function openKeyLimits(key) {
+  const models = catalogModels();
+  const combos = state.data.settings.combos || [];
+  const chosen = new Set(key.limits?.models || []);
+  const usage = key.usage || {};
+  const option = (id, label, sub) => `<label class="lim-model"><input type="checkbox" value="${esc(id)}" ${chosen.has(id) ? 'checked' : ''}><span><strong>${esc(label)}</strong><small>${esc(sub)}</small></span></label>`;
+  openModal(
+    `
+    <div class="modal-head">
+      <div>
+        <h2>Limits · ${esc(key.name)}</h2>
+        <p>Control how much this key can use. Usage resets daily at 00:00 UTC.</p>
+      </div>
+      <button class="icon-btn" data-close aria-label="Close">${ICON.close}</button>
+    </div>
+    <form id="limitsForm" class="lim-form">
+      <div class="lim-stats">
+        <div><span>Today</span><strong>${fmtNum(usage.dayRequests || 0)}${key.limits?.daily ? ` / ${fmtNum(key.limits.daily)}` : ''}</strong><small>requests</small></div>
+        <div><span>Input</span><strong>${fmtNum(usage.inputTokens || 0)}</strong><small>tokens (all time)</small></div>
+        <div><span>Output</span><strong>${fmtNum(usage.outputTokens || 0)}</strong><small>tokens (all time)</small></div>
+        <div><span>Saved</span><strong>${fmtNum(usage.savedTokens || 0)}</strong><small>by chat reuse</small></div>
+        <div><span>Tool calls</span><strong>${fmtNum(usage.toolCalls || 0)}</strong><small>all time</small></div>
+        <div><span>Requests</span><strong>${fmtNum(key.requests || 0)}</strong><small>all time</small></div>
+      </div>
+      <label class="field"><span>Daily request limit (0 = no limit)</span><input type="number" id="limDaily" min="0" max="1000000" value="${esc(key.limits?.daily || 0)}"></label>
+      <div class="cf-label">Allowed models <span class="muted">— none ticked = all models</span></div>
+      <div class="lim-models">
+        ${combos.map((c) => option(`combo/${c.id}`, c.name, 'combo')).join('')}
+        ${models.map((m) => option(m.id, m.name || m.id, modelProviderLabel(m.id))).join('')}
+      </div>
+      <div class="form-error hidden" id="limError"></div>
+    </form>
+    <div class="modal-actions">
+      <button class="btn ghost" type="button" data-close>Cancel</button>
+      <button class="btn primary" type="submit" form="limitsForm">Save limits</button>
+    </div>
+  `,
+    {
+      wide: true,
+      onMount({ root, close }) {
+        $('#limitsForm', root).addEventListener('submit', async (event) => {
+          event.preventDefault();
+          const picked = [...root.querySelectorAll('.lim-model input:checked')].map((input) => input.value);
+          try {
+            await api(`/api/keys/${encodeURIComponent(key.id)}`, {
+              method: 'PATCH',
+              body: { limits: { daily: Number($('#limDaily', root).value) || 0, models: picked } },
+            });
+            close();
+            toast('Limits saved', 'success');
+            await refresh();
+          } catch (error) {
+            const box = $('#limError', root);
+            box.textContent = error.message;
+            box.classList.remove('hidden');
+          }
+        });
+      },
+    },
+  );
 }
 
 function openCreateKey() {
@@ -2279,39 +3172,234 @@ function scheduleChatRender(force = false) {
     return;
   }
   if (chatRenderTimer) return;
-  chatRenderTimer = setTimeout(() => {
+  // Batch stream updates into one paint and only touch the reply being written.
+  chatRenderTimer = requestAnimationFrame(() => {
     chatRenderTimer = null;
-    renderChatMessages();
-  }, 60);
+    if (!patchStreamingBubble()) renderChatMessages();
+  });
+}
+
+// Update just the last (streaming) reply in place: no list rebuild, no
+// replayed animations, and code blocks keep their scroll position.
+function patchStreamingBubble() {
+  const wrap = $('#pgMessages');
+  if (!wrap) return false;
+  const index = state.chat.messages.length - 1;
+  const message = state.chat.messages[index];
+  const node = wrap.lastElementChild;
+  if (!message || message.role !== 'assistant' || !node?.classList.contains('assistant')) return false;
+  const bubble = node.querySelector('.bubble');
+  if (!bubble) return false;
+
+  const nearBottom = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 160;
+  const html = message.content
+    ? (message.error ? esc(message.content) : mdLite(message.content))
+    : '<span class="typing"><i></i><i></i><i></i></span>';
+  if (bubble.dataset.html === html) return true;
+
+  // Remember horizontal scroll of code blocks so long lines don't jump back.
+  const scrolls = [...bubble.querySelectorAll('pre')].map((pre) => pre.scrollLeft);
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  morphChildren(bubble, template.content);
+  bubble.dataset.html = html;
+  bubble.querySelectorAll('pre').forEach((pre, i) => {
+    if (scrolls[i]) pre.scrollLeft = scrolls[i];
+  });
+  if (nearBottom) wrap.scrollTop = wrap.scrollHeight;
+  return true;
+}
+
+// Minimal DOM morph: keep nodes that did not change, update text in place,
+// replace only what differs. Keeps the stream steady on slow phones.
+function morphChildren(target, source) {
+  const next = [...source.childNodes];
+  const current = [...target.childNodes];
+  for (let i = 0; i < next.length; i += 1) {
+    const want = next[i];
+    const have = current[i];
+    if (!have) {
+      target.appendChild(want);
+      continue;
+    }
+    if (have.nodeType !== want.nodeType || have.nodeName !== want.nodeName) {
+      target.replaceChild(want, have);
+      continue;
+    }
+    if (want.nodeType === Node.TEXT_NODE) {
+      if (have.nodeValue !== want.nodeValue) have.nodeValue = want.nodeValue;
+      continue;
+    }
+    if (want.nodeType === Node.ELEMENT_NODE) {
+      if (have.outerHTML === want.outerHTML) continue;
+      const sameAttrs =
+        have.attributes.length === want.attributes.length &&
+        [...want.attributes].every((attr) => have.getAttribute(attr.name) === attr.value);
+      if (!sameAttrs) {
+        target.replaceChild(want, have);
+        continue;
+      }
+      morphChildren(have, want);
+    }
+  }
+  for (let i = current.length - 1; i >= next.length; i -= 1) {
+    if (current[i]) target.removeChild(current[i]);
+  }
+}
+
+// Light, safe formatting for replies: everything is escaped first, then
+// fenced code, inline code, bold, italics, headings and lists are styled.
+function mdFormat(text) {
+  return text
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>');
+}
+
+function mdText(text) {
+  const lines = esc(text).split('\n');
+  let html = '';
+  let list = null;
+  const closeList = () => {
+    if (list) html += `</${list}>`;
+    list = null;
+  };
+  for (const line of lines) {
+    let match = line.match(/^\s*[-*•]\s+(.*)$/);
+    if (match) {
+      if (list !== 'ul') { closeList(); html += '<ul>'; list = 'ul'; }
+      html += `<li>${mdFormat(match[1])}</li>`;
+      continue;
+    }
+    match = line.match(/^\s*\d+[.)]\s+(.*)$/);
+    if (match) {
+      if (list !== 'ol') { closeList(); html += '<ol>'; list = 'ol'; }
+      html += `<li>${mdFormat(match[1])}</li>`;
+      continue;
+    }
+    closeList();
+    match = line.match(/^#{1,4}\s+(.*)$/);
+    if (match) {
+      html += `<h4 class="md-h">${mdFormat(match[1])}</h4>`;
+    } else if (line.trim()) {
+      html += `<p>${mdFormat(line)}</p>`;
+    }
+  }
+  closeList();
+  return html;
+}
+
+function mdLite(text) {
+  return String(text || '')
+    .split('```')
+    .map((part, index) => {
+      if (index % 2 === 0) return mdText(part);
+      const newline = part.indexOf('\n');
+      const lang = newline > -1 ? part.slice(0, newline).trim() : '';
+      const code = (newline > -1 ? part.slice(newline + 1) : part).replace(/\n$/, '');
+      return `<div class="md-code"><div class="md-code-head"><span>${esc(lang || 'code')}</span><button type="button" class="md-copy" data-copy-code>Copy</button></div><pre><code>${esc(code)}</code></pre></div>`;
+    })
+    .join('');
+}
+
+const CHAT_ICON = {
+  clip: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m21.4 11.6-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8"/></svg>',
+  file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>',
+  x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>',
+  send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>',
+  sliders: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
+  user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
+};
+
+function missLabel(code) {
+  return ({
+    new: 'first message',
+    expired: 'old chat expired',
+    system_changed: 'system prompt changed',
+    history_changed: 'history edited',
+    reply_changed: 'reply edited by client',
+    retry_fresh: 'reuse failed, retried',
+  })[code] || code;
+}
+
+function routeLabel(route) {
+  if (!route) return '';
+  const parts = [];
+  if (route.combo) parts.push(`combo ${route.combo}`);
+  if (route.reason === 'fallback') parts.push(`fallback from ${route.from || 'requested model'}`);
+  if (route.reason === 'vision') parts.push(`vision model for images${route.from ? ` (asked ${route.from})` : ''}`);
+  return parts.join(' · ');
 }
 
 function bubbleHTML(message, index) {
   if (message.role === 'user') {
+    const files = (message.files || []).length
+      ? `<div class="msg-files">${message.files.map((file) => fileChipHTML(file, false)).join('')}</div>`
+      : '';
     return `
       <div class="msg user">
-        <div class="msg-meta">You</div>
-        <div class="bubble">${esc(message.content)}</div>
+        <div class="msg-user-col">${files}${message.content ? `<div class="bubble">${esc(message.content)}</div>` : ''}</div>
+        <div class="msg-avatar user" aria-hidden="true">${CHAT_ICON.user}</div>
       </div>`;
   }
 
   const streaming = state.chat.busy && index === state.chat.messages.length - 1;
-  const metaBits = [];
-  if (message.account) metaBits.push(`<span class="via">via ${esc(message.account)}</span>`);
-  if (message.model) metaBits.push(`<span class="via">${esc(message.model)}</span>`);
-  if (message.effort) metaBits.push(`<span class="via">${esc(message.effort)} effort</span>`);
-  if (message.reused) metaBits.push('<span class="via">cached chat</span>');
+  const chips = [];
+  if (message.account) chips.push(`<span class="msg-chip">via ${esc(message.account)}</span>`);
+  if (message.model) {
+    const modelLabel = modelDisplayName(message.model);
+    chips.push(`<span class="msg-chip" title="${esc(message.model)}">${esc(modelLabel)}</span>`);
+  }
+  if (message.effort) chips.push(`<span class="msg-chip">${esc(message.effort)} effort</span>`);
+  if (message.reused) chips.push('<span class="msg-chip">cached chat</span>');
+  if (message.compacted) chips.push('<span class="msg-chip route">compacted history</span>');
+  const routeChip = routeLabel(message.route);
+  if (routeChip) chips.push(`<span class="msg-chip route">${esc(routeChip)}</span>`);
 
   const body = message.content
-    ? esc(message.content)
+    ? (message.error ? esc(message.content) : mdLite(message.content))
     : streaming
       ? '<span class="typing"><i></i><i></i><i></i></span>'
       : '';
 
+  const copy = message.content && !streaming
+    ? `<button type="button" class="msg-copy" data-copy-msg="${index}" aria-label="Copy reply" title="Copy reply">${CHAT_ICON.copy}<span>Copy</span></button>`
+    : '';
+
   return `
-    <div class="msg assistant">
-      <div class="msg-meta">Claude ${metaBits.join('')}</div>
-      <div class="bubble ${message.error ? 'error' : ''}">${body}</div>
+    <div class="msg assistant ${streaming ? 'streaming' : ''}">
+      <div class="msg-avatar bot" aria-hidden="true"><img src="/favicon.svg" width="20" height="20" alt=""></div>
+      <div class="msg-body">
+        <div class="bubble ${message.error ? 'error' : ''}">${body}</div>
+        ${chips.length || copy ? `<div class="msg-foot">${chips.join('')}${copy}</div>` : ''}
+      </div>
     </div>`;
+}
+
+const PG_SUGGESTIONS = [
+  { title: 'Explain routing', hint: 'Round-robin in one sentence', prompt: 'Explain round-robin routing in one sentence.', icon: lineIcon('M4 7h11l-3-3M20 17H9l3 3') },
+  { title: 'Write code', hint: 'A small debounce helper', prompt: 'Write a tiny JavaScript debounce function with a comment.', icon: lineIcon('m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14') },
+  { title: 'Get ideas', hint: 'Uses for an API gateway', prompt: 'Give me three practical uses for an OpenAI-compatible gateway.', icon: lineIcon('M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3Z') },
+  { title: 'Summarise', hint: 'Why rotate accounts', prompt: 'Summarise the benefits of rotating requests across several accounts, as a short bullet list.', icon: lineIcon('M5 6h14M5 12h10M5 18h7') },
+];
+
+// Size the chat to the visible screen (also when the phone keyboard opens).
+function fitPlayground() {
+  const card = document.querySelector('.playground.pg-v2');
+  if (!card || state.page !== 'playground') return;
+  const viewport = window.visualViewport;
+  const visible = viewport ? viewport.height + viewport.offsetTop : window.innerHeight;
+  const top = card.getBoundingClientRect().top + (window.scrollY || 0) - (viewport?.offsetTop || 0);
+  const gap = window.innerWidth <= 700 ? 0 : 16;
+  card.style.height = `${Math.max(360, Math.round(visible - Math.max(top, 0) - gap))}px`;
+}
+if (!window.__fitPlaygroundBound) {
+  window.__fitPlaygroundBound = true;
+  window.addEventListener('resize', () => requestAnimationFrame(fitPlayground));
+  window.visualViewport?.addEventListener('resize', () => requestAnimationFrame(fitPlayground));
 }
 
 function renderChatMessages() {
@@ -2321,20 +3409,31 @@ function renderChatMessages() {
   if (state.chat.messages.length === 0) {
     wrap.innerHTML = `
       <div class="pg-empty">
-        <div class="pg-empty-mark">${ICON.chat}</div>
-        <h3>Chat with your pool</h3>
-        <p>Each message is routed to the next healthy account. Watch the badge under the reply to see who answered.</p>
-        <div class="suggestions">
-          <button class="chip" data-suggestion="Explain round-robin routing in one sentence.">Explain round-robin</button>
-          <button class="chip" data-suggestion="Write a tiny JavaScript debounce function with a comment.">Write a debounce helper</button>
-          <button class="chip" data-suggestion="Give me three practical uses for an OpenAI-compatible gateway.">Gateway ideas</button>
+        <div class="pg-hero-mark"><img src="/favicon.svg" width="44" height="44" alt=""></div>
+        <h3>How can I help today?</h3>
+        <p>Each message goes to the next healthy account in your pool. The tag under a reply shows who answered.</p>
+        <div class="pg-suggest-grid">
+          ${PG_SUGGESTIONS.map(
+            (item) => `<button class="pg-suggest" type="button" data-suggestion="${esc(item.prompt)}">
+              <span class="pg-suggest-icon" aria-hidden="true">${item.icon}</span>
+              <span class="pg-suggest-text"><strong>${esc(item.title)}</strong><small>${esc(item.hint)}</small></span>
+            </button>`,
+          ).join('')}
         </div>
       </div>`;
     return;
   }
 
+  const nearBottom = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 140;
+  const previous = Number(wrap.dataset.count || 0);
+  const grew = previous !== state.chat.messages.length;
   wrap.innerHTML = state.chat.messages.map(bubbleHTML).join('');
-  wrap.scrollTop = wrap.scrollHeight;
+  // Only messages that are new get the entrance animation.
+  [...wrap.children].forEach((node, i) => {
+    if (i >= previous && grew) node.classList.add('enter');
+  });
+  wrap.dataset.count = String(state.chat.messages.length);
+  if (nearBottom || grew) wrap.scrollTop = wrap.scrollHeight;
 }
 
 function autoResize(element) {
@@ -2347,7 +3446,9 @@ function updateSendState() {
   const button = $('#pgSend');
   if (!button) return;
   button.disabled = state.chat.busy;
-  button.textContent = state.chat.busy ? 'Streaming…' : 'Send';
+  button.classList.toggle('busy', state.chat.busy);
+  button.setAttribute('aria-label', state.chat.busy ? 'Replying…' : 'Send message');
+  button.innerHTML = state.chat.busy ? '<span class="send-spin"></span>' : CHAT_ICON.send;
 }
 
 function parseClientEvent(block) {
@@ -2369,16 +3470,30 @@ async function sendChat() {
   if (state.chat.busy) return;
   const input = $('#pgInput');
   if (!input) return;
-  const text = input.value.trim();
-  if (!text) return;
+  const files = state.chat.pending;
+  let text = input.value.trim();
+  if (!text && files.length === 0) return;
+  if (!text) text = files.length === 1 ? 'Please look at the attached file.' : 'Please look at the attached files.';
 
+  // Files are re-sent with their message each turn so the reply keeps their
+  // context; the router uses a throwaway chat for them and deletes it after.
+  const toWire = (list) =>
+    (list || [])
+      .filter((file) => file.data)
+      .map((file) => ({ name: `file.${file.ext}`, data: file.data }));
   const history = state.chat.messages
-    .filter((message) => message.content)
-    .map((message) => ({ role: message.role, content: message.content }));
-  history.push({ role: 'user', content: text });
+    .filter((message) => message.content || (message.files || []).length)
+    .map((message) => {
+      const item = { role: message.role, content: message.content };
+      if (message.role === 'user' && (message.files || []).length) item.attachments = toWire(message.files);
+      return item;
+    });
+  history.push({ role: 'user', content: text, ...(files.length ? { attachments: toWire(files) } : {}) });
 
   state.chat.busy = true;
-  state.chat.messages.push({ role: 'user', content: text });
+  state.chat.messages.push({ role: 'user', content: text, files: [...files] });
+  state.chat.pending = [];
+  renderPendingFiles();
   const assistant = {
     role: 'assistant',
     content: '',
@@ -2439,6 +3554,8 @@ async function sendChat() {
           assistant.model = event.model || null;
           assistant.effort = event.effort || null;
           assistant.reused = Boolean(event.reused);
+          assistant.route = event.route || null;
+          assistant.compacted = Boolean(event.compacted);
           if (route) {
             route.textContent = `Streaming via ${event.account || 'the pool'}${
               event.model ? ` · ${event.model}` : ''
@@ -2458,7 +3575,7 @@ async function sendChat() {
       assistant.content = 'Claude returned an empty response.';
       assistant.error = true;
     }
-    if (route) route.textContent = 'Ready · requests rotate across your pool';
+    if (route) route.textContent = 'Ready · rotates across your pool';
   } catch (error) {
     assistant.error = true;
     assistant.content = assistant.content
@@ -2524,14 +3641,23 @@ function modelOptionsHTML(selected) {
       ? [{ id: selected, name: selected }]
       : [];
 
+  const combos = state.data?.settings?.combos || [];
+  const comboGroup = combos.length
+    ? `<optgroup label="Combos">${combos
+        .map((combo) => `<option value="combo/${esc(combo.id)}" ${selected === `combo/${combo.id}` ? 'selected' : ''}>${esc(combo.name)} · combo</option>`)
+        .join('')}</optgroup>`
+    : '';
   return [
-    `<option value="auto" ${selected === 'auto' ? 'selected' : ''}>Auto · account default</option>`,
-    ...[...models, ...extra].map(
+    `<option value="auto" ${selected === 'auto' ? 'selected' : ''}>Auto (default)</option>`,
+    comboGroup,
+    combos.length ? '<optgroup label="Models">' : '',
+    ...[...models, ...extra.filter((m) => !String(m.id).startsWith('combo/'))].map(
       (model) =>
         `<option value="${esc(model.id)}" ${
           selected === model.id || selected === model.web ? 'selected' : ''
         }>${esc(model.name || model.label || model.id)}</option>`,
     ),
+    combos.length ? '</optgroup>' : '',
   ].join('');
 }
 
@@ -2568,32 +3694,43 @@ function renderPlayground() {
            </div>`
         : ''
     }
-    <div class="card playground">
+    <div class="card playground pg-v2">
       <div class="pg-toolbar">
-        <label class="inline-field">
-          <span>Model</span>
-          <select id="pgModel">${options}</select>
-        </label>
-        <label class="inline-field">
-          <span>Effort</span>
-          <select id="pgEffort">${effortOptions}</select>
-        </label>
-        <button class="btn tiny ghost" id="pgSystemToggle" type="button">${state.chat.showSystem ? 'Hide system prompt' : 'System prompt'}</button>
-        <span class="toolbar-spacer"></span>
-        <button class="btn tiny ghost" data-action="clear-chat" type="button">Clear chat</button>
+        <div class="pg-title">
+          <span class="pg-title-mark"><img src="/favicon.svg" width="18" height="18" alt=""></span>
+          <div><strong>Zelon Chat</strong><span id="pgRoute">${state.chat.busy ? 'Replying…' : 'Ready · rotates across your pool'}</span></div>
+        </div>
+        <div class="pg-controls">
+          <label class="pg-select" title="Model">
+            <span>Model</span>
+            <select id="pgModel" aria-label="Model">${options}</select>
+          </label>
+          <label class="pg-select" title="Effort">
+            <span>Effort</span>
+            <select id="pgEffort" aria-label="Effort">${effortOptions}</select>
+          </label>
+          <button class="pg-icon-btn ${state.chat.showSystem ? 'on' : ''}" id="pgSystemToggle" type="button" aria-label="System prompt" title="System prompt">${CHAT_ICON.sliders}</button>
+          <button class="pg-icon-btn" data-action="clear-chat" type="button" aria-label="Clear chat" title="Clear chat">${CHAT_ICON.trash}</button>
+        </div>
       </div>
       <div id="pgSystemWrap" class="pg-system ${state.chat.showSystem ? '' : 'hidden'}">
-        <textarea id="pgSystem" rows="3" placeholder="Optional system instructions…">${esc(state.chat.system)}</textarea>
+        <label for="pgSystem">System prompt</label>
+        <textarea id="pgSystem" rows="3" placeholder="Optional instructions for every reply…">${esc(state.chat.system)}</textarea>
       </div>
       <div id="pgMessages" class="pg-messages"></div>
       <form id="pgForm" class="pg-composer">
-        <textarea id="pgInput" rows="1" placeholder="Ask anything — Enter to send, Shift+Enter for a new line"></textarea>
-        <button class="btn primary send-btn" type="submit" id="pgSend" ${state.chat.busy ? 'disabled' : ''}>${state.chat.busy ? 'Streaming…' : 'Send'}</button>
+        <div class="pg-drop" id="pgDrop" aria-hidden="true"><span>${CHAT_ICON.clip} Drop files to attach</span></div>
+        <div class="pg-input-shell">
+          <div class="pg-files" id="pgFiles"></div>
+          <div class="pg-input-row">
+            <button class="pg-attach" type="button" id="pgAttach" aria-label="Attach image or file" title="Attach image or file">${CHAT_ICON.clip}</button>
+            <input type="file" id="pgFileInput" multiple hidden accept="${PG_ACCEPT}">
+            <textarea id="pgInput" rows="1" placeholder="Message Zelon Chat…" aria-label="Message"></textarea>
+            <button class="send-btn" type="submit" id="pgSend" aria-label="Send message" ${state.chat.busy ? 'disabled' : ''}>${CHAT_ICON.send}</button>
+          </div>
+        </div>
+        <div class="pg-hint"><span class="pg-keys"><kbd>Enter</kbd> to send · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line · </span><span class="pg-secure">${CHAT_ICON.lock} Files stay in this tab only and are wiped when it closes</span></div>
       </form>
-      <div class="pg-foot">
-        <span class="live-dot small"></span>
-        <span id="pgRoute">${state.chat.busy ? 'Streaming…' : 'Ready · requests rotate across your pool'}</span>
-      </div>
     </div>
   `;
 
@@ -2643,9 +3780,185 @@ function renderPlayground() {
     sendChat();
   });
 
+  const fileInput = $('#pgFileInput');
+  $('#pgAttach').addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', () => {
+    addPendingFiles(fileInput.files);
+    fileInput.value = '';
+  });
+  input.addEventListener('paste', (event) => {
+    const files = [...(event.clipboardData?.files || [])];
+    if (files.length) {
+      event.preventDefault();
+      addPendingFiles(files);
+    }
+  });
+  const card = form.closest('.playground');
+  let dragDepth = 0;
+  card.addEventListener('dragenter', (event) => {
+    if (![...(event.dataTransfer?.types || [])].includes('Files')) return;
+    event.preventDefault();
+    dragDepth += 1;
+    card.classList.add('dragging');
+  });
+  card.addEventListener('dragover', (event) => {
+    if ([...(event.dataTransfer?.types || [])].includes('Files')) event.preventDefault();
+  });
+  card.addEventListener('dragleave', () => {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth) card.classList.remove('dragging');
+  });
+  card.addEventListener('drop', (event) => {
+    event.preventDefault();
+    dragDepth = 0;
+    card.classList.remove('dragging');
+    addPendingFiles(event.dataTransfer?.files || []);
+  });
+  $('#pgFiles').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-remove-file]');
+    if (!button) return;
+    removePendingFile(button.dataset.removeFile);
+  });
+
+  renderPendingFiles();
   renderChatMessages();
   updateSendState();
+  window.scrollTo(0, 0);
+  fitPlayground();
+  requestAnimationFrame(fitPlayground);
 }
+
+/* ---------- Playground attachments (memory only) ---------- */
+
+const PG_IMAGE_EXT = ['png', 'jpg', 'jpeg', 'gif', 'webp'];
+const PG_TEXT_EXT = ['txt', 'md', 'csv', 'json', 'js', 'ts', 'py', 'html', 'css', 'xml', 'yaml', 'yml', 'log', 'sql', 'php'];
+const PG_ALLOWED_EXT = new Set([...PG_IMAGE_EXT, 'pdf', ...PG_TEXT_EXT]);
+const PG_ACCEPT = [...PG_ALLOWED_EXT].map((ext) => `.${ext}`).join(',');
+const PG_MAX_FILES = 5;
+const PG_MAX_FILE = 10 * 1024 * 1024;
+const PG_MAX_TOTAL = 25 * 1024 * 1024;
+
+function formatBytes(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function chatFiles() {
+  return [
+    ...state.chat.messages.flatMap((message) => message.files || []),
+    ...state.chat.pending,
+  ];
+}
+
+function readAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '');
+    reader.onerror = () => reject(new Error('Could not read the file.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function randomId() {
+  try {
+    return crypto.randomUUID().slice(0, 12);
+  } catch {
+    return Math.random().toString(36).slice(2, 14);
+  }
+}
+
+async function addPendingFiles(fileList) {
+  const files = [...(fileList || [])];
+  for (const file of files) {
+    const ext = String(file.name || '').split('.').pop().toLowerCase();
+    const existing = chatFiles();
+    if (!PG_ALLOWED_EXT.has(ext)) {
+      toast(`${file.name}: this file type is not allowed.`, 'error');
+      continue;
+    }
+    if (existing.length >= PG_MAX_FILES) {
+      toast(`You can attach up to ${PG_MAX_FILES} files per chat. Clear the chat to start fresh.`, 'error');
+      break;
+    }
+    if (file.size > PG_MAX_FILE) {
+      toast(`${file.name} is larger than 10 MB.`, 'error');
+      continue;
+    }
+    const total = existing.reduce((sum, item) => sum + item.size, 0);
+    if (total + file.size > PG_MAX_TOTAL) {
+      toast('Attachments in this chat would exceed 25 MB.', 'error');
+      continue;
+    }
+    try {
+      const data = await readAsBase64(file);
+      const image = PG_IMAGE_EXT.includes(ext);
+      state.chat.pending.push({
+        id: randomId(),
+        // Original name is shown here only; the server receives a random temp name.
+        label: String(file.name || `file.${ext}`).slice(0, 80),
+        ext: ext === 'jpeg' ? 'jpg' : ext,
+        size: file.size,
+        kind: image ? 'image' : 'file',
+        preview: image ? URL.createObjectURL(file) : '',
+        data,
+      });
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  }
+  renderPendingFiles();
+}
+
+function releaseFile(file) {
+  if (file?.preview) {
+    try {
+      URL.revokeObjectURL(file.preview);
+    } catch {
+      // Ignore.
+    }
+  }
+  if (file) {
+    file.data = '';
+    file.preview = '';
+  }
+}
+
+function removePendingFile(id) {
+  const index = state.chat.pending.findIndex((file) => file.id === id);
+  if (index < 0) return;
+  releaseFile(state.chat.pending[index]);
+  state.chat.pending.splice(index, 1);
+  renderPendingFiles();
+}
+
+// Wipe every attached file (pending and already sent) from memory.
+function wipeChatFiles() {
+  for (const file of state.chat.pending) releaseFile(file);
+  for (const message of state.chat.messages) for (const file of message.files || []) releaseFile(file);
+  state.chat.pending = [];
+}
+
+function fileChipHTML(file, removable) {
+  const thumb = file.kind === 'image' && file.preview
+    ? `<img src="${esc(file.preview)}" alt="">`
+    : `<span class="pg-file-icon">${CHAT_ICON.file}<em>${esc(file.ext.toUpperCase())}</em></span>`;
+  return `
+    <div class="pg-file ${file.kind}">
+      ${thumb}
+      <span class="pg-file-meta"><strong title="${esc(file.label)}">${esc(file.label)}</strong><small>${formatBytes(file.size)}</small></span>
+      ${removable ? `<button type="button" class="pg-file-x" data-remove-file="${esc(file.id)}" aria-label="Remove ${esc(file.label)}">${CHAT_ICON.x}</button>` : ''}
+    </div>`;
+}
+
+function renderPendingFiles() {
+  const host = $('#pgFiles');
+  if (!host) return;
+  host.innerHTML = state.chat.pending.map((file) => fileChipHTML(file, true)).join('');
+  host.classList.toggle('has-files', state.chat.pending.length > 0);
+}
+
+window.addEventListener('pagehide', wipeChatFiles);
 
 /* ------------------------------------------------------------
    Logs & settings
@@ -2692,6 +4005,28 @@ function settingsEffortOptions(selected) {
         `<option value="${esc(option.id)}" ${selected === option.id ? 'selected' : ''}>${esc(option.name)}</option>`,
     ),
   ].join('');
+}
+
+/* ---------- Combos editor ---------- */
+
+function modelProviderLabel(id) {
+  const text = String(id || '').toLowerCase();
+  if (text.startsWith('deepseek')) return 'DeepSeek';
+  if (text.startsWith('claude')) return 'Claude';
+  if (text.startsWith('glm') || text.startsWith('zai')) return 'Z.ai';
+  if (text.startsWith('qwen')) return 'Qwen';
+  if (text.startsWith('gpt') || text.startsWith('chatgpt') || /^o\d/.test(text)) return 'ChatGPT';
+  const head = text.split(/[-/:]/)[0];
+  return head ? head[0].toUpperCase() + head.slice(1) : 'Model';
+}
+
+function modelLooksVision(id) {
+  const text = String(id || '').toLowerCase();
+  return text.startsWith('claude') || /(^|[^a-z])(vision|vl)([^a-z]|$)/.test(text);
+}
+
+function comboSlugClient(name) {
+  return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 }
 
 function renderSettings() {
@@ -2749,6 +4084,17 @@ function renderSettings() {
           <input type="checkbox" name="deleteConversations" ${settings.deleteConversations ? 'checked' : ''}>
           Delete conversations after each reply when reuse is off
         </label>
+        <div class="compact-box">
+          <label class="checkline">
+            <input type="checkbox" name="compactChats" ${settings.compactChats !== false ? 'checked' : ''}>
+            Smart compact — when a long chat must start fresh on an account, send a short AI-written summary of the older messages plus the latest ones instead of everything
+          </label>
+          <div class="compact-row">
+            <label class="field"><span>Compact above (characters)</span><input type="number" name="compactThreshold" min="8000" max="200000" step="1000" value="${esc(settings.compactThreshold ?? 24000)}"></label>
+            <label class="field"><span>Keep latest messages word-for-word</span><input type="number" name="compactKeep" min="2" max="20" value="${esc(settings.compactKeep ?? 6)}"></label>
+          </div>
+        </div>
+
         <div class="form-error hidden" id="settingsError"></div>
         <div class="card-actions">
           <button class="btn primary" type="submit">Save settings</button>
@@ -2806,6 +4152,12 @@ function renderSettings() {
         </div>
       </div>
     </div>
+    <div class="card settings-card moved-card">
+      <div class="moved-row">
+        <div><h3>Combos & smart fallback</h3><p>Model combos, fallback order and image routing now have their own page.</p></div>
+        <button class="btn ghost" type="button" data-nav="combos">Open Combos →</button>
+      </div>
+    </div>
   `;
 
   const form = $('#settingsForm');
@@ -2829,6 +4181,9 @@ function renderSettings() {
           requestTimeoutSeconds: Number(formData.get('requestTimeoutSeconds')),
           reuseConversations: formData.get('reuseConversations') === 'on',
           deleteConversations: formData.get('deleteConversations') === 'on',
+          compactChats: formData.get('compactChats') === 'on',
+          compactThreshold: Number(formData.get('compactThreshold')) || 24000,
+          compactKeep: Number(formData.get('compactKeep')) || 6,
         },
       });
       state.data.settings = result.settings;
@@ -2975,11 +4330,16 @@ function renderSecurity() {
   $$('#view [data-action="unblock-ip"]')?.forEach((btn) => {
     btn.addEventListener('click', async () => {
       const ip = btn.dataset.ip;
-      try {
-        await api('/api/security/unblock', { method: 'POST', body: { ip } });
+      const ok = await dangerConfirm({
+        title: `Unblock ${ip}?`,
+        message: 'This address can reach the router again, including the login page.',
+        confirmLabel: 'Unblock',
+        run: (password) => api('/api/security/unblock', { method: 'POST', body: { ip }, confirm: password }),
+      });
+      if (ok) {
         toast('Address unblocked', 'success');
         await loadSecurityData();
-      } catch (error) { toast(error.message, 'error'); }
+      }
     });
   });
 
@@ -3052,16 +4412,25 @@ async function handleAction(action, button) {
       renderLogs();
       return;
     case 'clear-chat':
+      wipeChatFiles();
+      renderPendingFiles();
       state.chat.messages = [];
       state.chat.sessionId = newChatSessionId();
       localStorage.setItem('zr_pg_session', state.chat.sessionId);
       renderChatMessages();
       return;
     case 'clear-logs': {
-      if (!window.confirm('Clear all request logs?')) return;
-      await api('/api/logs', { method: 'DELETE' });
-      toast('Logs cleared', 'success');
-      await refresh();
+      const ok = await dangerConfirm({
+        title: 'Clear all request logs?',
+        message: 'The request history shown on Logs and Overview is deleted.',
+        details: [`${fmtNum(state.data.logs?.length || 0)} log entries`],
+        confirmLabel: 'Clear logs',
+        run: (password) => api('/api/logs', { method: 'DELETE', confirm: password }),
+      });
+      if (ok) {
+        toast('Logs cleared', 'success');
+        await refresh();
+      }
       return;
     }
     case 'logout': {
@@ -3087,6 +4456,12 @@ async function handleAction(action, button) {
         button.classList.remove('loading');
         button.disabled = false;
       }
+      return;
+    }
+    case 'relogin-account': {
+      const account = state.data.accounts.find((item) => item.id === button.dataset.id);
+      if (!account) return;
+      openReloginModal(account);
       return;
     }
     case 'test-account': {
@@ -3127,29 +4502,43 @@ async function handleAction(action, button) {
       const id = button.dataset.id;
       const account = state.data.accounts.find((item) => item.id === id);
       if (!account) return;
-      if (!window.confirm(`Remove "${account.name}" from the pool?`)) return;
-      try {
-        await api(`/api/accounts/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const ok = await dangerConfirm({
+        title: `Remove ${account.name}?`,
+        message: 'This account is disconnected from the router and its saved session is deleted. You would need to sign in again to add it back.',
+        details: [`${providerName(account.provider)} account`, account.email ? `Login: ${account.email}` : null].filter(Boolean),
+        confirmLabel: 'Remove account',
+        run: (password) => api(`/api/accounts/${encodeURIComponent(id)}`, { method: 'DELETE', confirm: password }),
+      });
+      if (ok) {
         toast('Account removed', 'success');
         await refresh();
-      } catch (error) {
-        toast(error.message, 'error');
       }
+      return;
+    }
+    case 'key-limits': {
+      const key = state.data.keys.find((item) => item.id === button.dataset.id);
+      if (key) openKeyLimits(key);
+      return;
+    }
+    case 'key-memory': {
+      state.memoryKey = button.dataset.id;
+      navigate('memory');
       return;
     }
     case 'delete-key': {
       const id = button.dataset.id;
       const key = state.data.keys.find((item) => item.id === id);
       if (!key) return;
-      if (!window.confirm(`Revoke API key "${key.name}"? Clients using it will stop working.`)) {
-        return;
-      }
-      try {
-        await api(`/api/keys/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const ok = await dangerConfirm({
+        title: `Revoke API key "${key.name}"?`,
+        message: 'Apps using this key stop working immediately. Its saved memory and chat history are deleted too.',
+        details: [`Key ${key.prefix}`, `${fmtNum(key.requests || 0)} requests so far`, key.memoryCount ? `${key.memoryCount} memory notes` : null].filter(Boolean),
+        confirmLabel: 'Revoke key',
+        run: (password) => api(`/api/keys/${encodeURIComponent(id)}`, { method: 'DELETE', confirm: password }),
+      });
+      if (ok) {
         toast('API key revoked', 'success');
         await refresh();
-      } catch (error) {
-        toast(error.message, 'error');
       }
       return;
     }
@@ -3175,6 +4564,20 @@ function bindGlobalEvents() {
     const goto = target.closest('[data-goto]');
     if (goto) {
       navigate(goto.dataset.goto);
+      return;
+    }
+
+    const copyMsg = target.closest('[data-copy-msg]');
+    if (copyMsg) {
+      const message = state.chat.messages[Number(copyMsg.dataset.copyMsg)];
+      if (message?.content) copyText(message.content);
+      return;
+    }
+
+    const copyCode = target.closest('[data-copy-code]');
+    if (copyCode) {
+      const code = copyCode.closest('.md-code')?.querySelector('code')?.textContent;
+      if (code) copyText(code);
       return;
     }
 
@@ -3297,13 +4700,13 @@ function boot() {
   refresh();
 
   window.addEventListener('focus', () => {
-    if (state.page === 'accounts' && !state.authRequired && !document.hidden) refresh();
+    if (state.page === 'accounts' && !state.authRequired && !document.hidden) refresh({ background: true });
   });
 
   setInterval(() => {
     if (document.hidden || state.authRequired) return;
     if (document.body.classList.contains('modal-open')) return;
-    refresh();
+    refresh({ background: true });
   }, 8000);
 }
 

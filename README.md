@@ -1,14 +1,14 @@
 # Zelon Router
 
-A local web dashboard that pools multiple free **claude.ai** and **chat.deepseek.com** accounts behind **one OpenAI-compatible API**.
+A local web dashboard that pools multiple free **Claude**, **DeepSeek**, **Z.ai**, **Qwen**, and **ChatGPT** web accounts behind **one OpenAI-compatible API**.
 
 **Documentation:** https://junaid5412.github.io/zelon-router/
 
-- Add any number of Claude web sessions (`sessionKey` cookies) or DeepSeek web sessions (`userToken` values)
+- Add any number of Claude (`sessionKey`), DeepSeek (`userToken`), Z.ai, Qwen (`refresh_token`), or ChatGPT session-cookie accounts
 - One endpoint: `http://localhost:9099/v1`
 - Round-robin / random / least-used routing with automatic failover across providers
-- Live Claude model catalog plus DeepSeek chat, reasoner, expert, and vision models
-- Image, PDF, and text-file attachments routed to the selected provider
+- Live model catalogs per account, including Claude, GLM, Qwen, GPT, DeepSeek chat/reasoner/expert/vision
+- Image, PDF, and text-file attachments for Claude and DeepSeek; text prompts for every provider
 - Functional effort control (`low`, `medium`, `high`, `xhigh`/Extra, `max`) plus Auto
 - Live 5-hour and weekly usage meters per Claude account
 - Cloudflare-safe requests using cookies captured from a real Chrome window
@@ -18,14 +18,14 @@ A local web dashboard that pools multiple free **claude.ai** and **chat.deepseek
 - API keys, an in-browser playground, traffic chart, and a responsive routing console
 - Desktop tables and mobile card layouts across every page
 
-> This talks to the unofficial Claude web API. Use accounts you own. It can break whenever Anthropic changes the website, and free plans have message limits.
+> These are unofficial web APIs. Use accounts you own. Any provider can change its website, rate-limit a session, or break automation at any time.
 
 ---
 
 ## Requirements
 
 - Node.js **22 or newer** (uses built-in `fetch` and WebSocket, no npm packages)
-- A free account at [claude.ai](https://claude.ai) and/or [chat.deepseek.com](https://chat.deepseek.com)
+- A free account at [claude.ai](https://claude.ai), [chat.deepseek.com](https://chat.deepseek.com), [chat.z.ai](https://chat.z.ai), [chat.qwen.ai](https://chat.qwen.ai), and/or [chatgpt.com](https://chatgpt.com)
 - Chrome, Edge, or Brave for the one-click browser login (manual token paste works in any browser)
 
 ## Quick start
@@ -36,7 +36,7 @@ A local web dashboard that pools multiple free **claude.ai** and **chat.deepseek
    npm start
    ```
 2. Open **http://localhost:9099**
-3. Open **Accounts → Sign in with browser** and pick Claude or DeepSeek. Once signed in, use **Send current session** in the extension, or open **Add account** to paste a token you already have.
+3. Open **Accounts → Sign in with browser** and pick a provider. Once signed in, use **Send current session** in the extension, or open **Add account** to paste a token you already have.
 4. Go to **API Keys → Create key**
 5. Point any OpenAI client at `http://localhost:9099/v1`
 
@@ -46,7 +46,7 @@ The server binds to `127.0.0.1` only by default. Data is stored in `data/db.json
 
 ## Fast browser login (recommended)
 
-Sign in on Claude or DeepSeek in the Chrome profile belonging to the account you want to share. The extension operates on the active Claude or DeepSeek tab in a regular window.
+Sign in to the provider in the Chrome profile belonging to the account you want to share. The extension works on the active Claude, DeepSeek, Z.ai, Qwen, or ChatGPT tab in a regular window.
 
 1. Download the extension under **Accounts → Add account → Other connection options**, unzip it, open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select the unzipped folder.
 2. Open the extension → **Extension settings**, enter your router URL (no `/v1`) and `ADMIN_TOKEN`, then **Save & test**.
@@ -57,7 +57,7 @@ The extension uses Chrome’s cookie API to read the HttpOnly `sessionKey`. The 
 
 ### Remote server login (fallback)
 
-**Accounts → Add account → Other connection options → Open remote login tab** opens a live view of the Chrome running on the router. This existing option depends on the remote browser being able to complete Claude's sign-in checks.
+**Accounts → Add account → Other connection options → Open remote login tab** opens a live view of the Chrome running on the router. This option depends on the remote browser being able to complete the provider's sign-in checks.
 
 The Cloudflare cookies are what let server-side requests behave like a normal browser and avoid the “429 Rate limited” loop. When you add an account by pasting a `sessionKey`, a small Chrome window briefly opens to capture them too. Press **Test** on an account at any time to refresh the session and its Cloudflare cookies.
 
@@ -109,12 +109,25 @@ DeepSeek uses the same free web account you sign in to at **chat.deepseek.com**.
 
 - **Login**: choose **DeepSeek** in **Add account** or **Sign in with browser**. The temporary Chrome window opens `chat.deepseek.com/sign_in`; after sign-in the router reads the `userToken` from Local Storage, verifies it against `/api/v0/users/current`, and stores it encrypted in `data/db.json`. You can also paste the token manually: DevTools → Application → Local Storage → `https://chat.deepseek.com` → `userToken` → copy the `value`.
 - **Multiple accounts**: repeat the flow with a fresh temporary profile (browser login) or a separate Chrome profile (extension). Each account is routed independently.
-- **Request flow**: for every completion the router creates a DeepSeek chat session, requests a `DeepSeekHashV1` proof-of-work challenge, solves it locally with SHA3-256, then calls `/api/v0/chat/completion` with the `x-ds-pow-response` header. The SSE patch stream is parsed into normal OpenAI chunks; thinking fragments are hidden and only the final answer is returned. Sessions are deleted after each reply when **Delete conversations** is on.
+- **Request flow**: for every completion the router creates a DeepSeek chat session, requests a `DeepSeekHashV1` proof-of-work challenge, solves the custom 23-round SHA3 variant locally, then calls `/api/v0/chat/completion` with the `x-ds-pow-response` header. The SSE patch stream is parsed into normal OpenAI chunks; thinking fragments are hidden and only the final answer is returned. Sessions are deleted after each reply when **Delete conversations** is on.
 - **Models**: `deepseek-chat` (V3, no deep thinking), `deepseek-reasoner` (deep thinking), `deepseek-expert`, and `deepseek-vision`. Images automatically select the vision model. `effort: high/xhigh/max` with `model: auto` selects the reasoner; an explicit model wins.
 - **Usage**: DeepSeek free web accounts do not expose the 5-hour/7-day windows that Claude does, so the dashboard shows request and estimated token counters instead.
 - **Cloudflare**: the JSON API works from Node, but the sign-in page is behind AWS WAF. The browser login/extension handles it; if the API ever returns a challenge, **Test** launches the capture profile and refreshes `chat.deepseek.com` cookies.
 
 DeepSeek's web protocol is unofficial and can change. Use accounts you own and expect occasional breakage.
+
+## Z.ai, Qwen, and ChatGPT accounts
+
+These providers use the same free web accounts you sign in to at their websites. Browser login is the recommended path because the router captures the cookies and the account token together.
+
+- **Z.ai** ([chat.z.ai](https://chat.z.ai)): after sign-in, the router calls `/api/v1/auths/` in the page context, stores the returned account token, and verifies it is not a guest session. Models are read from `/api/models` (GLM). Completions use the signed `/api/v2/chat/completions` stream. Z.ai requires an Aliyun captcha token: the first request opens a minimized Chrome window, solves the traceless verification, and caches the token for 45 seconds. Set `ZAI_CAPTCHA=0` only if your account does not need it.
+- **Qwen** ([chat.qwen.ai](https://chat.qwen.ai)): the credential is the `refresh_token` cookie. The router exchanges it at `auth.qwen.ai`, then calls the Qwen chat API with the short-lived access token. Models are read from `/api/models`; only the final answer phase is returned.
+- **ChatGPT** ([chatgpt.com](https://chatgpt.com)): the credential is `__Secure-next-auth.session-token` (chunked cookies are joined automatically). The router resolves `/api/auth/session`, solves the sentinel proof-of-work when required, and reads the `/backend-api/conversation` patch stream.
+- **Text-only**: images and files are currently uploaded for Claude and DeepSeek only. Z.ai, Qwen, and ChatGPT receive the text transcript and attachment markers. OpenAI tool definitions are routed through the same prompt-based tool layer as the other providers.
+- **Multiple accounts**: use browser login or the capture extension with a separate Chrome profile per account.
+- **Usage**: these free web accounts do not expose Claude-style usage windows; the dashboard shows request and estimated token counters.
+
+All four non-Claude web protocols are unofficial. Models, captcha requirements, and endpoints can change without notice.
 
 ## Images and files
 
@@ -216,12 +229,12 @@ Claude actually offers that account. Free accounts typically expose Sonnet 5.5,
 Haiku 5.5, Sonnet 5, Sonnet 4.6, and the legacy Opus entries; Pro/Max/Ultra
 models appear as disabled upstream and are hidden from routing.
 
-- `model: "auto"` → the account's Claude-selected model.
-- A specific ID such as `claude-sonnet-5-5` → that model; accounts that cannot
+- `model: "auto"` → the account's selected model (Claude catalog, DeepSeek default, or the web provider's default).
+- A specific ID such as `claude-sonnet-5-5`, `deepseek-reasoner`, `glm-5.2`, `qwen3.7-plus`, or `gpt-5-2` → that model; accounts that cannot
   use it are skipped and the next healthy account is tried.
 - `effort` / `reasoning_effort` → `low`, `medium`, `high`, `xhigh` (Extra), or
   `max`; unsupported values fall back to the model's recommended effort.
-- `"auto"` (default) follows Claude's per-model default. The final applied
+- `"auto"` (default) follows the provider/model default. The final applied
   effort is shown in the dashboard log and playground badge.
 
 Press **Settings → Sync now** to refresh the catalog immediately; it also
@@ -252,6 +265,8 @@ If login fails:
 | `HOST` | `127.0.0.1` | Bind address; use `0.0.0.0` to expose on LAN |
 | `ADMIN_TOKEN` | *(empty)* | Required for network listeners and Compose. Enables dashboard login and requires a client key for chat completions |
 | `BROWSER_PATH` | auto-detect | Chrome/Edge/Brave executable for one-click login |
+| `TRUST_PROXY` | *(off)* | Set `1` behind Traefik/Nginx/Caddy so login limits, IP blocks and the audit log see the real client IP. Leave off when the router is reached directly |
+| `CLIENT_IP_HEADER` | `x-forwarded-for` | Header that carries the client IP when `TRUST_PROXY=1` |
 
 Examples (PowerShell):
 
@@ -275,7 +290,7 @@ Use **Test** to re-verify a session and clear its cooldown. Temporary conversati
 
 - `data/db.json` stores session cookies and DeepSeek tokens **in encrypted form** (plaintext only in memory). Keep the folder private; add `data/` to backups carefully.
 - Loopback development without an admin token allows keyless requests. With an admin token, chat completions require a client key even when the key list is empty.
-- These are web sessions, not the paid Anthropic or DeepSeek APIs. Either provider may rate-limit, expire, or flag accounts.
+- These are web sessions, not the paid provider APIs. Any provider may rate-limit, expire, or flag accounts.
 - Node’s TLS fingerprint can trigger Cloudflare (`HTTP 403`). If every account fails right after adding, try another network or run locally on a residential connection.
 - No tool/function calling, no image input, no exact system-prompt semantics — text is embedded into the prompt.
 
@@ -340,7 +355,7 @@ If the shared network has a different name, check `docker network ls` and update
 | `Port 9099 is already in use` | Run with `PORT=9100 npm start` or stop the other process |
 | Browser login tab does not open | Allow pop-ups for the dashboard. The remote screen needs Chrome/Chromium on the server (`BROWSER_PATH`); the extension path does not. |
 | Remote login shows Cloudflare CAPTCHA / is slow | Use the **capture extension** instead; it logs in with your normal browser. |
-| Browser login says “already connected” | That Claude account is already in the pool — remove the old entry first |
+| Browser login says “already connected” | That account is already in the pool — remove the old entry first |
 | `Claude returned HTTP 403` / Cloudflare | Network/IP blocked; retry or use another connection |
 | `HTTP 429 — Rate limited` | Click **Test** on the account to refresh its Cloudflare cookies; add another account if Claude's message quota is actually exhausted |
 | Login screen rejects the token | Run `docker exec zelon-router printenv ADMIN_TOKEN`; rebuild/recreate after changing it. Compose requires an explicit token. |
@@ -359,6 +374,8 @@ claude-router/
 ├─ lib/
 │  ├─ claude.js           Claude web session client + SSE parser
 │  ├─ deepseek.js         DeepSeek web client, PoW solver, and SSE parser
+│  ├─ provider-specs.js   provider ids, labels, login URLs, cookie domains
+│  ├─ web-providers/      Z.ai, Qwen, and ChatGPT web adapters
 │  ├─ attachments.js      OpenAI/Anthropic image + file parsing and downloads
 │  ├─ router.js           account selection, cooldowns, stats
 │  ├─ chat.js             OpenAI messages → Claude prompt; failover
@@ -370,8 +387,90 @@ claude-router/
 │  └─ util.js             shared helpers
 ├─ extension/             Chrome capture extension (fast login)
 ├─ public/                dashboard (vanilla HTML/CSS/JS)
+├─ docs/                  public documentation site (GitHub Pages)
 ├─ data/                  created on first run
 └─ Start Zelon Router.bat
 ```
 
 No build step. No dependencies to install.
+
+## Memory and history per API key
+
+Every request belongs to a caller scope: the API key, and (optionally) one end
+user of that key. Conversation reuse and saved memory never cross scopes, so two
+keys — or two users of one key — never see each other's history.
+
+| Field / header | Meaning |
+| --- | --- |
+| `user`, `metadata.user_id`, `X-User-Id` | End-user id. Keeps each person's history and memory apart. It is **not** a conversation id. |
+| `session_id`, `conversation_id`, `X-Session-Id` | One conversation. Optional — without it the router matches the conversation from the messages you send. |
+| `remember` | Text (or list) to save as memory for this user before replying. |
+| `memory: false` / `X-Memory: off` | Skip saved memory for this request. |
+
+A conversation is only continued when the previous assistant reply you send back
+matches the one the router stored, so two chats that start the same way are never mixed.
+
+```
+GET    /v1/memory?user=<id>            list notes (no user = notes for everyone on the key)
+POST   /v1/memory  {"user","content"}  save a note ("memories": [...] for several)
+DELETE /v1/memory/<note id>?user=<id>  delete one note
+DELETE /v1/memory?user=<id>            delete that user's notes (?all=1 without user = whole key)
+DELETE /v1/history?user=<id>           forget remembered conversations
+```
+
+Notes and remembered conversation text are encrypted on disk. Revoking a key
+deletes its memory and history. In the dashboard, **API keys → Memory** shows and
+edits every note, turns memory on/off per key and clears the key's chat history.
+
+## Chat reuse, smart compact and DeepSeek limits
+
+- **Chat reuse (Claude and DeepSeek):** when a request continues an earlier chat,
+  only the new message is sent upstream; the AI keeps the rest. DeepSeek chats
+  idle for 6+ days start fresh (DeepSeek stops continuing chats after 7 days).
+- **Smart compact (Settings → Routing):** when a chat must start fresh on an
+  account (first use, account switch, fallback, expired chat) and its history is
+  longer than the threshold (default 24,000 characters; always under DeepSeek's
+  ~40k input cap), the router sends a short AI-written summary of the older
+  messages plus the latest messages word-for-word. Summaries are cached per
+  conversation and only extended with new messages; if summarising fails, a
+  trimmed extract is used so replies are never blocked.
+- **DeepSeek daily limit:** "use limit has been reached" puts that account to
+  rest until DeepSeek's quota resets (midnight China time) instead of retrying;
+  the next account or fallback model answers.
+- Tokens not resent thanks to reuse or compaction show as **♻ Saved**.
+
+## Agents: tool calling, Claude Code and IDEs
+
+Both client APIs support tool calling, so coding agents work end to end:
+
+- **OpenAI** `POST /v1/chat/completions` — `tools`, `tool_choice`, assistant
+  `tool_calls` and `role: "tool"` results; streaming and non-streaming; replies
+  with `finish_reason: "tool_calls"`.
+- **Anthropic** `POST /v1/messages` (+ `/v1/messages/count_tokens`) — `system`,
+  content blocks, `tools` with `input_schema`, `tool_use` / `tool_result`,
+  images and PDFs, Anthropic SSE events. Exact model versions sent by clients
+  (e.g. `claude-sonnet-4-5-2025…`) map to the newest available model of the
+  same family.
+
+How it works: web chats have no native tool API, so the router gives the model
+the tool list and a strict `<tool_call>{json}</tool_call>` format, turns what it
+writes into real tool calls, holds tool syntax back while streaming, and drops
+anything the model writes after its last call. Tool history is rendered back in
+the same format, so chat reuse continues the same upstream chat and each agent
+step only sends the new tool results.
+
+**Claude Code**
+
+```bash
+export ANTHROPIC_BASE_URL="https://your-router-host"
+export ANTHROPIC_AUTH_TOKEN="sk-zr-YOUR_KEY"
+export ANTHROPIC_MODEL="claude-sonnet-5-5"
+export ANTHROPIC_SMALL_FAST_MODEL="claude-haiku-5-5"
+claude
+```
+
+**VS Code (Cline, Roo Code, Continue, Kilo…) / Cursor** — provider "OpenAI
+Compatible", base URL `https://your-router-host/v1`, your key, a model id.
+
+**Per-key limits** (API keys → Limits): daily request limit and allowed models
+(combos allowed too); usage per key (today, tokens, saved, tool calls).

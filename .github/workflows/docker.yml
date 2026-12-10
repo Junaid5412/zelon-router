@@ -2,7 +2,7 @@ name: Build container
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, "backup/**"]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -31,6 +31,7 @@ jobs:
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=ref,event=tag
+            type=ref,event=branch,enable=${{ startsWith(github.ref, 'refs/heads/backup/') }}
 
       - uses: docker/build-push-action@v6
         with:

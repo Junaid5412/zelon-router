@@ -13,14 +13,41 @@ const state = {
 };
 
 const name = new URLSearchParams(location.search).get('name') || '';
-const provider =
-  new URLSearchParams(location.search).get('provider') === 'deepseek'
-    ? 'deepseek'
-    : 'claude';
-const providerLabel = provider === 'deepseek' ? 'DeepSeek' : 'Claude';
+const providerParam = new URLSearchParams(location.search).get('provider') || 'claude';
+const provider = ['claude', 'deepseek', 'zai', 'qwen', 'chatgpt'].includes(providerParam)
+  ? providerParam
+  : 'claude';
+const providerLabel =
+  { claude: 'Claude', deepseek: 'DeepSeek', zai: 'Z.ai', qwen: 'Qwen', chatgpt: 'ChatGPT' }[provider] ||
+  'Claude';
 // When opened as the compact VPS popup window, render a small centered card.
 const compact = new URLSearchParams(location.search).get('compact') === '1';
+// Re-login of an existing account (only its session is refreshed).
+const reloginAccountId = new URLSearchParams(location.search).get('account') || '';
+const autofillId = new URLSearchParams(location.search).get('fill') || '';
 if (compact) document.getElementById('remotePage')?.classList.add('compact');
+const phone = window.matchMedia('(max-width: 700px)').matches;
+const titleEl = document.getElementById('remoteTitle');
+if (titleEl) titleEl.textContent = reloginAccountId ? `Re-login ${name || providerLabel}` : `Sign in to ${providerLabel}`;
+document.title = `${providerLabel} browser login · Zelon Router`;
+const frameImg = document.getElementById('frame');
+if (frameImg) frameImg.alt = `Live ${providerLabel} login window`;
+if (phone) {
+  const hintEl = document.getElementById('remoteHint');
+  if (hintEl) hintEl.textContent = 'Tap a field on the screen, type in the box below, then Send. Hold a piece for a moment to drag it.';
+}
+
+// Ask the router for a page the size of this screen so the site shows its
+// phone layout and the stream stays readable.
+function requestedViewport() {
+  const stage = document.getElementById('stage');
+  const width = Math.round((stage?.clientWidth || window.innerWidth) - 0);
+  if (phone) {
+    const height = Math.round(Math.max(520, Math.min(900, window.innerHeight - 250)));
+    return { width: Math.max(320, Math.min(width, 480)), height, mobile: true };
+  }
+  return null;
+}
 const badge = $('#statusBadge');
 const badgeText = $('#statusText');
 const overlay = $('#overlay');
@@ -113,7 +140,7 @@ async function startLogin() {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name, provider }),
+      body: JSON.stringify({ name, provider, viewport: requestedViewport(), ...(reloginAccountId ? { accountId: reloginAccountId } : {}), ...(autofillId ? { autofillId } : {}) }),
     });
     const payload = await response.json().catch(() => null);
 
@@ -136,7 +163,7 @@ async function startLogin() {
     pollStatus();
     state.statusTimer = setInterval(pollStatus, 1400);
     fetchFrame();
-    state.frameTimer = setInterval(fetchFrame, 800);
+    state.frameTimer = setInterval(fetchFrame, 650);
   } catch (error) {
     state.finished = true;
     stopTimers();
@@ -170,9 +197,14 @@ async function pollStatus() {
       state.finished = true;
       stopTimers();
       setBadge('ok', 'Connected');
-      hint.textContent = 'Account connected. You can close this tab.';
       const label = login.account?.name || `${providerLabel} account`;
-      setOverlay('success', 'Account connected', `${label} is now part of your pool.`);
+      if (reloginAccountId) {
+        hint.textContent = 'Session refreshed. You can close this tab.';
+        setOverlay('success', 'Re-login done', `${label} is signed in again and back in the pool.`);
+      } else {
+        hint.textContent = 'Account connected. You can close this tab.';
+        setOverlay('success', 'Account connected', `${label} is now part of your pool.`);
+      }
       try {
         channel?.postMessage({ type: 'connected', account: label });
       } catch {
@@ -241,7 +273,7 @@ async function postInput(input) {
   if (!state.loginId || state.finished) return;
 
   try {
-    await fetch(
+    const response = await fetch(
       `/api/login/browser/${encodeURIComponent(state.loginId)}/input`,
       {
         method: 'POST',
@@ -250,9 +282,23 @@ async function postInput(input) {
         body: JSON.stringify(input),
       },
     );
+    setTimeout(fetchFrame, 220);
+    return await response.json().catch(() => null);
   } catch {
     // Input is best-effort; the next frame shows the result.
+    return null;
   }
+}
+
+function showTapDot(event) {
+  const stage = document.getElementById('stage');
+  const box = stage.getBoundingClientRect();
+  const dot = document.createElement('span');
+  dot.className = 'tap-dot';
+  dot.style.left = `${event.clientX - box.left}px`;
+  dot.style.top = `${event.clientY - box.top}px`;
+  stage.appendChild(dot);
+  setTimeout(() => dot.remove(), 520);
 }
 
 function imagePoint(event) {
@@ -260,8 +306,8 @@ function imagePoint(event) {
   // The sign-in image is sized to hug its content (no letterbox), so the
   // rendered box == the visible screen. Map the click through the box onto
   // the remote coordinate space, which is the screenshot's own pixels.
-  const targetW = frame.naturalWidth || state.frameWidth || rect.width;
-  const targetH = frame.naturalHeight || state.frameHeight || rect.height;
+  const targetW = state.frameWidth || frame.naturalWidth || rect.width;
+  const targetH = state.frameHeight || frame.naturalHeight || rect.height;
   if (!targetW || !targetH) return { x: 0, y: 0 };
   return {
     x: Math.max(0, Math.round(((event.clientX - rect.left) / rect.width) * targetW)),
@@ -269,12 +315,233 @@ function imagePoint(event) {
   };
 }
 
-frame.addEventListener('click', (event) => {
-  const point = imagePoint(event);
+// ---- Pointer input: click, drag (captcha pieces, sliders), tap, swipe ----
+// Inputs are sent in order through one queue; drag moves are merged so the
+// router only gets the latest position while a request is in flight.
+let inputChain = Promise.resolve();
+let pendingMove = null;
+let fastTimer = null;
+
+function sendQueued(input) {
+  const run = inputChain.then(() => postInput(input));
+  inputChain = run.catch(() => null);
+  return run;
+}
+
+function queueMove(point, pointer) {
+  if (pendingMove) {
+    pendingMove.x = point.x;
+    pendingMove.y = point.y;
+    return;
+  }
+  pendingMove = { type: 'move', x: point.x, y: point.y, pointer };
+  inputChain = inputChain
+    .then(() => {
+      const move = pendingMove;
+      pendingMove = null;
+      return move ? postInput(move) : null;
+    })
+    .catch(() => null);
+}
+
+// Faster screen updates while something is being dragged.
+function fastFrames(on) {
+  clearInterval(fastTimer);
+  fastTimer = on ? setInterval(fetchFrame, 160) : null;
+}
+
+const stage = document.getElementById('stage');
+let dragDot = null;
+function showDragDot(event) {
+  const box = stage.getBoundingClientRect();
+  if (!dragDot) {
+    dragDot = document.createElement('span');
+    dragDot.className = 'drag-dot';
+    stage.appendChild(dragDot);
+  }
+  dragDot.style.left = `${event.clientX - box.left}px`;
+  dragDot.style.top = `${event.clientY - box.top}px`;
+}
+function hideDragDot() {
+  dragDot?.remove();
+  dragDot = null;
+}
+
+const dragBtn = document.getElementById('dragBtn');
+let dragMode = false;
+dragBtn?.addEventListener('click', () => {
+  dragMode = !dragMode;
+  dragBtn.setAttribute('aria-pressed', String(dragMode));
+  hint.textContent = dragMode
+    ? 'Drag mode: press on a piece and move your finger or mouse to drag it.'
+    : phone
+      ? 'Tap a field on the screen, type in the box below, then Send. Hold a piece for a moment to drag it.'
+      : 'Click to interact. Press and move the mouse to drag.';
+});
+
+frame.addEventListener('dragstart', (event) => event.preventDefault());
+frame.addEventListener('contextmenu', (event) => event.preventDefault());
+
+const gesture = {
+  id: null,
+  type: '',
+  startX: 0,
+  startY: 0,
+  lastY: 0,
+  moved: false,
+  dragging: false,
+  holdTimer: null,
+  scroll: 0,
+  scrollTimer: null,
+};
+
+function flushScroll() {
+  gesture.scrollTimer = null;
+  if (!gesture.scroll) return;
+  const deltaY = gesture.scroll;
+  gesture.scroll = 0;
+  sendQueued({ type: 'scroll', x: state.lastX || 10, y: state.lastY || 10, deltaY });
+}
+
+function startDrag(event, pointer) {
+  if (gesture.dragging) return;
+  gesture.dragging = true;
+  stage.classList.add('dragging');
+  const point = imagePoint({ clientX: gesture.startX, clientY: gesture.startY });
   state.lastX = point.x;
   state.lastY = point.y;
-  frame.focus();
-  postInput({ type: 'click', x: point.x, y: point.y });
+  showDragDot({ clientX: gesture.startX, clientY: gesture.startY });
+  sendQueued({ type: 'down', x: point.x, y: point.y, pointer });
+  fastFrames(true);
+  if (pointer === 'touch') navigator.vibrate?.(12);
+}
+
+frame.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0 || gesture.id !== null) return;
+  event.preventDefault();
+  gesture.id = event.pointerId;
+  gesture.type = event.pointerType;
+  gesture.startX = event.clientX;
+  gesture.startY = event.clientY;
+  gesture.lastY = event.clientY;
+  gesture.moved = false;
+  gesture.dragging = false;
+  try {
+    frame.setPointerCapture(event.pointerId);
+  } catch {
+    // Older browsers: events still arrive while over the image.
+  }
+  if (event.pointerType === 'mouse' || event.pointerType === 'pen' || dragMode) {
+    // Mouse: every press is a real press, so drags just work.
+    startDrag(event, event.pointerType === 'mouse' ? 'mouse' : 'touch');
+  } else {
+    // Touch: hold still for a moment to grab and drag; otherwise tap/swipe.
+    gesture.holdTimer = setTimeout(() => {
+      if (!gesture.moved && gesture.id !== null) startDrag(event, 'touch');
+    }, 320);
+  }
+});
+
+frame.addEventListener('pointermove', (event) => {
+  if (event.pointerId !== gesture.id) return;
+  const distance = Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY);
+  if (!gesture.moved && distance > 6) gesture.moved = true;
+  if (gesture.dragging) {
+    event.preventDefault();
+    const point = imagePoint(event);
+    state.lastX = point.x;
+    state.lastY = point.y;
+    showDragDot(event);
+    queueMove(point, gesture.type === 'mouse' ? 'mouse' : 'touch');
+    return;
+  }
+  if (gesture.type !== 'mouse' && gesture.moved) {
+    // Swipe = scroll the remote page.
+    clearTimeout(gesture.holdTimer);
+    const rect = frame.getBoundingClientRect();
+    const ratio = (state.frameHeight || rect.height) / rect.height;
+    gesture.scroll += (gesture.lastY - event.clientY) * ratio * 1.6;
+    gesture.lastY = event.clientY;
+    if (!gesture.scrollTimer) gesture.scrollTimer = setTimeout(flushScroll, 90);
+  }
+});
+
+async function endGesture(event, cancelled = false) {
+  if (event.pointerId !== gesture.id) return;
+  clearTimeout(gesture.holdTimer);
+  const wasDragging = gesture.dragging;
+  const moved = gesture.moved;
+  const pointerType = gesture.type;
+  gesture.id = null;
+  gesture.dragging = false;
+  stage.classList.remove('dragging');
+  hideDragDot();
+  fastFrames(false);
+
+  const point = imagePoint(event);
+  if (wasDragging) {
+    state.lastX = point.x;
+    state.lastY = point.y;
+    if (moved) queueMove(point, pointerType === 'mouse' ? 'mouse' : 'touch');
+    const result = await sendQueued({ type: 'up', x: point.x, y: point.y, pointer: pointerType === 'mouse' ? 'mouse' : 'touch' });
+    if (!moved) showTapDot(event);
+    if (pointerType === 'mouse') frame.focus();
+    else if (result?.editable && !moved) typeInput.focus({ preventScroll: true });
+    setTimeout(fetchFrame, 120);
+    return;
+  }
+  if (cancelled || moved) return;
+  // Quick touch tap.
+  state.lastX = point.x;
+  state.lastY = point.y;
+  showTapDot(event);
+  const result = await sendQueued({ type: phone ? 'tap' : 'click', x: point.x, y: point.y });
+  if (result?.editable) typeInput.focus({ preventScroll: true });
+}
+
+frame.addEventListener('pointerup', (event) => endGesture(event));
+frame.addEventListener('pointercancel', (event) => endGesture(event, true));
+
+// ---- Typing bar (works with phone keyboards) ----
+const typeForm = document.getElementById('typeForm');
+const typeInput = document.getElementById('typeInput');
+const typeEye = document.getElementById('typeEye');
+
+typeForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const text = typeInput.value;
+  if (!text) {
+    await postInput({ type: 'key', key: 'Enter' });
+    return;
+  }
+  typeInput.value = '';
+  await postInput({ type: 'text', text });
+});
+
+typeEye.addEventListener('click', () => {
+  const hidden = typeInput.type === 'password';
+  typeInput.type = hidden ? 'text' : 'password';
+  typeEye.classList.toggle('off', !hidden);
+  typeEye.setAttribute('aria-label', hidden ? 'Hide text' : 'Show text');
+  typeInput.focus({ preventScroll: true });
+});
+
+document.querySelectorAll('.type-key').forEach((button) => {
+  // Keep the phone keyboard open while pressing the helper keys.
+  button.addEventListener('mousedown', (event) => event.preventDefault());
+  button.addEventListener('click', async () => {
+    if (button.hasAttribute('data-clear')) {
+      await postInput({ type: 'clear' });
+      return;
+    }
+    const key = button.dataset.key;
+    if (key === 'Enter' && typeInput.value) {
+      const text = typeInput.value;
+      typeInput.value = '';
+      await postInput({ type: 'text', text });
+    }
+    await postInput({ type: 'key', key });
+  });
 });
 
 frame.addEventListener('keydown', (event) => {

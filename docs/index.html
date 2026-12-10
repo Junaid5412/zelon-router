@@ -4,19 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
-  <title>Zelon Router Docs — One OpenAI-compatible API for Claude and DeepSeek</title>
-  <meta name="description" content="Self-hosted documentation for Zelon Router: pool free Claude and DeepSeek web accounts behind one OpenAI-compatible API with streaming, images, files, model routing, and account failover.">
+  <title>Zelon Router Docs — One OpenAI-compatible API for five AI web accounts</title>
+  <meta name="description" content="Self-hosted documentation for Zelon Router: pool free Claude, DeepSeek, Z.ai, Qwen, and ChatGPT web accounts behind one OpenAI-compatible API with streaming, attachments, model routing, and account failover.">
   <meta name="theme-color" content="#070a0f">
   <link rel="canonical" href="https://junaid5412.github.io/zelon-router/">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%238be9ce'/%3E%3Cpath d='M18 19h28l-17 20h17v7H18l17-20H18z' fill='%23070a0f'/%3E%3C/svg%3E">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Zelon Router Docs">
-  <meta property="og:description" content="Pool free Claude and DeepSeek web accounts behind one OpenAI-compatible API.">
+  <meta property="og:description" content="Pool free Claude, DeepSeek, Z.ai, Qwen, and ChatGPT web accounts behind one OpenAI-compatible API.">
   <meta property="og:url" content="https://junaid5412.github.io/zelon-router/">
   <meta property="og:site_name" content="Zelon Router">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="Zelon Router Docs">
-  <meta name="twitter:description" content="One OpenAI-compatible API for your Claude and DeepSeek web accounts.">
+  <meta name="twitter:description" content="One OpenAI-compatible API for all your AI web accounts.">
   <link rel="stylesheet" href="assets/docs.css">
   <script type="application/ld+json">
     {
@@ -25,7 +25,7 @@
       "name": "Zelon Router",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "Windows, Linux, macOS, Docker",
-      "description": "Self-hosted router that pools free Claude and DeepSeek web accounts behind one OpenAI-compatible API.",
+      "description": "Self-hosted router that pools free Claude, DeepSeek, Z.ai, Qwen, and ChatGPT web accounts behind one OpenAI-compatible API.",
       "url": "https://junaid5412.github.io/zelon-router/",
       "codeRepository": "https://github.com/Junaid5412/zelon-router",
       "license": "https://github.com/Junaid5412/zelon-router",
@@ -96,6 +96,9 @@
             <a href="#accounts" class="nav-link">Add accounts</a>
             <a href="#claude" class="nav-link">Claude sessions</a>
             <a href="#deepseek" class="nav-link">DeepSeek sessions</a>
+            <a href="#zai" class="nav-link">Z.ai sessions</a>
+            <a href="#qwen" class="nav-link">Qwen sessions</a>
+            <a href="#chatgpt" class="nav-link">ChatGPT sessions</a>
             <a href="#browser-login" class="nav-link">Browser login</a>
             <a href="#routing" class="nav-link">Routing and failover</a>
           </div>
@@ -122,7 +125,7 @@
 
         <div class="sidebar-card">
           <span class="sidebar-card-label">Current release</span>
-          <strong>v1.12.0</strong>
+          <strong>v1.13.1</strong>
           <a href="https://github.com/Junaid5412/zelon-router/releases" target="_blank" rel="noopener noreferrer">Release notes</a>
         </div>
       </div>
@@ -132,8 +135,8 @@
       <section class="hero" id="overview">
         <div class="hero-glow" aria-hidden="true"></div>
         <div class="eyebrow"><span class="dot"></span> Self-hosted · OpenAI-compatible · Unofficial</div>
-        <h1>One API for every<br><span>Claude and DeepSeek</span> account.</h1>
-        <p class="hero-lead">Zelon Router pools multiple free <strong>claude.ai</strong> and <strong>chat.deepseek.com</strong> web sessions behind a single endpoint. Add accounts, create a key, and point any OpenAI client at one URL.</p>
+        <h1>One API for every<br><span>AI web account.</span></h1>
+        <p class="hero-lead">Zelon Router pools free <strong>Claude</strong>, <strong>DeepSeek</strong>, <strong>Z.ai</strong>, <strong>Qwen</strong>, and <strong>ChatGPT</strong> web sessions behind a single endpoint. Add accounts, create a key, and point any OpenAI client at one URL.</p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="#quick-start">Start in 5 minutes</a>
           <a class="btn btn-ghost" href="#api">Read the API</a>
@@ -146,7 +149,7 @@
         </div>
         <div class="callout callout-info">
           <div class="callout-title">Unofficial web-session router</div>
-          <p>This project talks to the private web APIs of claude.ai and chat.deepseek.com, not the paid Anthropic or DeepSeek APIs. Use accounts you own. Either provider can change its website, rate-limit sessions, or break automation at any time.</p>
+          <p>This project talks to private web APIs, not the paid Anthropic, DeepSeek, Zhipu, Alibaba, or OpenAI APIs. Use accounts you own. Any provider can change its website, rate-limit sessions, or break automation at any time.</p>
         </div>
       </section>
 
@@ -164,13 +167,13 @@
           </article>
           <article class="feature-card">
             <div class="feature-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg></div>
-            <h3>Two providers, one pool</h3>
-            <p>Mix Claude and DeepSeek accounts. Requests route by model, health, cooldown, and strategy with automatic failover.</p>
+            <h3>Five providers, one pool</h3>
+            <p>Mix Claude, DeepSeek, Z.ai, Qwen, and ChatGPT accounts. Requests route by model, health, cooldown, and strategy with automatic failover.</p>
           </article>
           <article class="feature-card">
             <div class="feature-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M5 8l7-5 7 5M5 16l7 5 7-5"/></svg></div>
             <h3>Multimodal by default</h3>
-            <p>Images, PDFs, and text files are uploaded to the selected provider automatically. DeepSeek image requests switch to the vision model.</p>
+            <p>Images, PDFs, and text files are uploaded for Claude and DeepSeek automatically. Z.ai, Qwen, and ChatGPT receive the text transcript.</p>
           </article>
           <article class="feature-card">
             <div class="feature-icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 8-8h4l-3-3m3 3-3 3"/><path d="M20 12a8 8 0 0 1-8 8H8l3 3m-3-3 3-3"/></svg></div>
@@ -200,10 +203,10 @@
             <thead><tr><th>Component</th><th>Requirement</th><th>Notes</th></tr></thead>
             <tbody>
               <tr><td>Runtime</td><td>Node.js 22 or newer</td><td>Uses built-in <code>fetch</code>, <code>FormData</code>, <code>Blob</code>, and WebSocket support. No npm packages are required.</td></tr>
-              <tr><td>Account</td><td>Free claude.ai and/or chat.deepseek.com account</td><td>The router uses normal browser sessions, not paid API keys.</td></tr>
+              <tr><td>Account</td><td>Free Claude, DeepSeek, Z.ai, Qwen, or ChatGPT account</td><td>The router uses normal browser sessions, not paid API keys.</td></tr>
               <tr><td>Browser</td><td>Chrome, Edge, or Brave</td><td>Needed for one-click login and Cloudflare cookie capture. Manual token paste works without it.</td></tr>
               <tr><td>Disk</td><td>Writable <code>data/</code> directory</td><td>Stores <code>db.json</code>, the machine encryption key, browser profiles, and the audit log.</td></tr>
-              <tr><td>Network</td><td>Outbound HTTPS</td><td>The host must reach claude.ai, chat.deepseek.com, and their CDNs.</td></tr>
+              <tr><td>Network</td><td>Outbound HTTPS</td><td>The host must reach the provider websites and their CDNs.</td></tr>
             </tbody>
           </table>
         </div>
@@ -226,7 +229,7 @@
           <li>
             <div class="step-body">
               <h3>Add an account</h3>
-              <p>Open the dashboard, choose <strong>Add account</strong>, select Claude or DeepSeek, and either sign in through the temporary browser window or paste a session token. The router verifies the session and syncs models.</p>
+              <p>Open the dashboard, choose <strong>Add account</strong>, select a provider, and either sign in through the temporary browser window or paste a session token. The router verifies the session and syncs models.</p>
             </div>
           </li>
           <li>
@@ -300,11 +303,11 @@ docker compose up -d --build</code></pre>
 
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Method</th><th>Claude</th><th>DeepSeek</th><th>Best for</th></tr></thead>
+            <thead><tr><th>Method</th><th>Providers</th><th>Credential</th><th>Best for</th></tr></thead>
             <tbody>
-              <tr><td>Browser window</td><td><code>sessionKey</code> cookie</td><td><code>userToken</code> from localStorage</td><td>Desktop or a server with a display</td></tr>
-              <tr><td>Capture extension</td><td>Cookie API</td><td>Script injection into the active tab</td><td>Your own browser, including remote servers</td></tr>
-              <tr><td>Manual paste</td><td><code>sessionKey</code></td><td><code>userToken</code> value</td><td>Any browser, automation, migrations</td></tr>
+              <tr><td>Browser window</td><td>All five</td><td>Session token or cookie captured automatically</td><td>Desktop or a server with a display</td></tr>
+              <tr><td>Capture extension</td><td>All five</td><td>Cookie API + page script injection</td><td>Your own browser, including remote servers</td></tr>
+              <tr><td>Manual paste</td><td>All five</td><td><code>sessionKey</code>, <code>userToken</code>, <code>refresh_token</code>, Z.ai token, or ChatGPT session cookie</td><td>Any browser, automation, migrations</td></tr>
             </tbody>
           </table>
         </div>
@@ -318,7 +321,16 @@ docker compose up -d --build</code></pre>
 
         <h3 id="deepseek">DeepSeek sessions</h3>
         <p>Sign in at <a href="https://chat.deepseek.com" target="_blank" rel="noopener noreferrer">chat.deepseek.com</a>. Open DevTools → <strong>Application → Local Storage → https://chat.deepseek.com</strong>, select <code>userToken</code>, and copy the <code>value</code> field. The router verifies it against the DeepSeek web API and stores it encrypted.</p>
-        <p>DeepSeek requests need a proof-of-work challenge. The router solves it locally with the DeepSeek hash algorithm, then streams the answer through the standard OpenAI format.</p>
+        <p>DeepSeek requests need a proof-of-work challenge. The router solves the custom DeepSeek hash locally, then streams the answer through the standard OpenAI format.</p>
+
+        <h3 id="zai">Z.ai sessions</h3>
+        <p>Sign in at <a href="https://chat.z.ai" target="_blank" rel="noopener noreferrer">chat.z.ai</a>. Browser login is recommended because the router captures the cookies and calls <code>/api/v1/auths/</code> in the page context to read the account token. A guest token is rejected: the account must be signed in. Models and the signed completion stream come from the Z.ai web API. On the first request a minimized Chrome window solves the Aliyun captcha and the token is cached for 45 seconds. Set <code>ZAI_CAPTCHA=0</code> only if your account does not need it.</p>
+
+        <h3 id="qwen">Qwen sessions</h3>
+        <p>Sign in at <a href="https://chat.qwen.ai" target="_blank" rel="noopener noreferrer">chat.qwen.ai</a>. The credential is the <code>refresh_token</code> cookie. The router exchanges it at <code>auth.qwen.ai</code> for a short-lived access token and calls the Qwen chat API. Browser login captures the full cookie jar; manual paste accepts the <code>refresh_token</code> value.</p>
+
+        <h3 id="chatgpt">ChatGPT sessions</h3>
+        <p>Sign in at <a href="https://chatgpt.com" target="_blank" rel="noopener noreferrer">chatgpt.com</a>. The credential is <code>__Secure-next-auth.session-token</code>; chunked session cookies are joined automatically. The router resolves <code>/api/auth/session</code>, solves the sentinel proof-of-work when required, and reads the conversation patch stream.</p>
 
         <h3 id="browser-login">Browser login and the extension</h3>
         <p><strong>Sign in with browser</strong> opens a temporary Chrome window. After you sign in, the router detects the session automatically. The <strong>Zelon Capture</strong> Chrome extension is the fallback for remote servers or when the automatic window is blocked:</p>
@@ -414,24 +426,24 @@ print(response.choices[0].message.content)</code></pre>
         <p>Set <code>"stream": true</code> to receive server-sent events in OpenAI chunk format. The stream ends with <code>data: [DONE]</code>. Add <code>stream_options: { "include_usage": true }</code> to receive a final usage chunk with estimated token counters.</p>
 
         <h3 id="models">Models</h3>
-        <p>Claude model IDs come from the live catalog reported by each connected account. DeepSeek models are mapped by the router. Use <code>auto</code> unless you need a specific model.</p>
+        <p>Claude model IDs come from the live catalog reported by each connected account. DeepSeek models are mapped by the router; Z.ai, Qwen, and ChatGPT catalogs are read from their web APIs when available. Use <code>auto</code> unless you need a specific model.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Model</th><th>Provider</th><th>Use it for</th></tr></thead>
             <tbody>
               <tr><td><code>auto</code></td><td>Any</td><td>Default model for the selected healthy account.</td></tr>
               <tr><td><code>claude-*</code></td><td>Claude</td><td>Live catalog IDs, including current Sonnet, Opus, and Haiku families.</td></tr>
-              <tr><td><code>deepseek-chat</code></td><td>DeepSeek</td><td>Fast V3 chat without deep thinking.</td></tr>
-              <tr><td><code>deepseek-reasoner</code></td><td>DeepSeek</td><td>Reasoning mode with visible deep thinking.</td></tr>
-              <tr><td><code>deepseek-expert</code></td><td>DeepSeek</td><td>Expert web model.</td></tr>
-              <tr><td><code>deepseek-vision</code></td><td>DeepSeek</td><td>Images, PDFs, and uploaded documents. Selected automatically when an image is present.</td></tr>
+              <tr><td><code>deepseek-*</code></td><td>DeepSeek</td><td>Chat, reasoning, expert, and vision models.</td></tr>
+              <tr><td><code>glm-*</code></td><td>Z.ai</td><td>GLM models reported by the Z.ai account.</td></tr>
+              <tr><td><code>qwen*</code></td><td>Qwen</td><td>Qwen models reported by chat.qwen.ai.</td></tr>
+              <tr><td><code>gpt-*</code>, <code>o*</code></td><td>ChatGPT</td><td>GPT models reported by the ChatGPT account.</td></tr>
             </tbody>
           </table>
         </div>
         <p>List every currently available model with <code>GET /v1/models</code>.</p>
 
         <h3 id="attachments">Images and files</h3>
-        <p>Send standard OpenAI or Anthropic content parts. The router downloads or decodes the attachment, uploads it to the selected provider, and attaches the returned file ID to the completion.</p>
+        <p>Send standard OpenAI or Anthropic content parts. Claude and DeepSeek upload the attachment to the provider and attach the returned file ID to the completion. Z.ai, Qwen, and ChatGPT currently receive the text transcript and attachment markers; their image/file upload flow is not wired yet.</p>
         <div class="code">
           <div class="code-bar"><span>JSON · image and file</span><button class="copy-btn" type="button" data-copy>Copy</button></div>
           <pre><code>{
@@ -588,8 +600,8 @@ print(response.choices[0].message.content)</code></pre>
         </div>
         <div class="faq">
           <details>
-            <summary>Is this an official Anthropic or DeepSeek product?</summary>
-            <p>No. Zelon Router is an independent, unofficial project that automates normal browser sessions on claude.ai and chat.deepseek.com.</p>
+            <summary>Is this an official Anthropic, DeepSeek, Zhipu, Alibaba, or OpenAI product?</summary>
+            <p>No. Zelon Router is an independent, unofficial project that automates normal browser sessions on the provider websites.</p>
           </details>
           <details>
             <summary>Does it need paid API keys?</summary>
@@ -597,11 +609,11 @@ print(response.choices[0].message.content)</code></pre>
           </details>
           <details>
             <summary>Can I use several accounts at once?</summary>
-            <p>Yes. Add any number of Claude and DeepSeek sessions. The router rotates across healthy accounts and fails over automatically.</p>
+            <p>Yes. Add any number of Claude, DeepSeek, Z.ai, Qwen, and ChatGPT sessions. The router rotates across healthy accounts and fails over automatically.</p>
           </details>
           <details>
             <summary>Do images, PDFs, and text files work?</summary>
-            <p>Yes. The router uploads attachments to the selected provider and attaches the returned file IDs. DeepSeek automatically uses its vision model for images.</p>
+            <p>Yes for Claude and DeepSeek: the router uploads attachments and attaches the returned file IDs. DeepSeek automatically uses its vision model for images. Z.ai, Qwen, and ChatGPT currently receive text plus attachment markers.</p>
           </details>
           <details>
             <summary>Is tool or function calling supported?</summary>
@@ -629,10 +641,10 @@ print(response.choices[0].message.content)</code></pre>
         </div>
         <div class="callout callout-danger">
           <div class="callout-title">Use at your own risk</div>
-          <p>Zelon Router is unofficial software that automates private web endpoints. It is not affiliated with Anthropic or DeepSeek. Use only accounts you own and comply with each provider's terms of service. Web APIs, headers, proof-of-work schemes, model catalogs, and rate limits can change without notice and may break this project. Free accounts are subject to provider limits, and aggressive automation may be flagged.</p>
+          <p>Zelon Router is unofficial software that automates private web endpoints. It is not affiliated with Anthropic, DeepSeek, Zhipu, Alibaba, or OpenAI. Use only accounts you own and comply with each provider's terms of service. Web APIs, headers, proof-of-work schemes, model catalogs, and rate limits can change without notice and may break this project. Free accounts are subject to provider limits, and aggressive automation may be flagged.</p>
         </div>
         <div class="last-updated">
-          <span>Documentation for Zelon Router v1.12.0</span>
+          <span>Documentation for Zelon Router v1.13.1</span>
           <a href="https://github.com/Junaid5412/zelon-router/issues" target="_blank" rel="noopener noreferrer">Report an issue</a>
         </div>
       </section>
