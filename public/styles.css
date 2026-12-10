@@ -4333,3 +4333,35 @@ pre,
   .modal-backdrop,
   .stat { animation: none !important; transition: none !important; }
 }
+
+/* Account avatars v2: one clean letter on a per-account gradient, with a small provider dot */
+.avatar.avatar-v2 {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: linear-gradient(140deg, var(--av-a), var(--av-b));
+  color: #061018;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.25);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.avatar-provider {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2.5px solid #0b1019;
+}
+
+.avatar-provider.claude { background: #f5a65b; }
+.avatar-provider.deepseek { background: #4d8bff; }

@@ -194,6 +194,30 @@ function initials(name) {
   );
 }
 
+const AVATAR_PALETTE = [
+  ['#75edce', '#38bdf8'],
+  ['#38bdf8', '#8b5cf6'],
+  ['#a78bfa', '#f472b6'],
+  ['#fbbf24', '#f97316'],
+  ['#34d399', '#10b981'],
+  ['#60a5fa', '#6366f1'],
+  ['#f472b6', '#fb7185'],
+  ['#2dd4bf', '#0ea5e9'],
+];
+
+// Clean one-letter avatar: the account's email or name, tinted per account.
+function avatarHTML(account) {
+  let label = String(account?.orgName || account?.name || '').trim();
+  label = label.replace(/['’]s organi[sz]ation$/i, '').trim();
+  if (label.includes('@')) label = label.split('@')[0];
+  const letter = (label.match(/[\p{L}\p{N}]/u)?.[0] || '?').toUpperCase();
+  let hash = 2166136261;
+  for (const ch of String(account?.id || label)) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619) >>> 0;
+  const [a, b] = AVATAR_PALETTE[hash % AVATAR_PALETTE.length];
+  const provider = account?.provider === 'deepseek' ? 'deepseek' : 'claude';
+  return `<div class="avatar avatar-v2" style="--av-a:${a};--av-b:${b}" aria-hidden="true">${esc(letter)}<i class="avatar-provider ${provider}" title="${provider === 'deepseek' ? 'DeepSeek' : 'Claude'}"></i></div>`;
+}
+
 function providerOf(account) {
   return account?.provider === 'deepseek' ? 'deepseek' : 'claude';
 }
@@ -532,7 +556,8 @@ function renderSidebar() {
 
 function renderEndpoint() {
   if (state.data?.server?.baseUrl) {
-    $('#endpointText').textContent = state.data.server.baseUrl;
+    const endpointText = $('#endpointText');
+    if (endpointText) endpointText.textContent = state.data.server.baseUrl;
   }
 }
 
@@ -657,7 +682,7 @@ function healthRow(account) {
   return `
     <div class="health-row">
       <div class="identity">
-        <div class="avatar">${esc(initials(account.name))}</div>
+        ${avatarHTML(account)}
         <div>
           <strong>${esc(account.name)}</strong>
           <span>${esc(account.orgName || account.orgId || 'Organization pending')}</span>
@@ -1048,7 +1073,7 @@ function accountsTable(accounts) {
                 </td>
                 <td data-label="Account" class="account-main">
                   <div class="identity">
-                    <div class="avatar">${esc(initials(account.name))}</div>
+                    ${avatarHTML(account)}
                     <div>
                       <strong>${esc(account.name)}</strong>
                       <span>${esc(
