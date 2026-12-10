@@ -991,7 +991,7 @@ function logsTable(logs, emptyText = 'No requests yet.') {
                 : `${esc(log.model || '—')}${log.effort ? `<span class="muted"> · ${esc(log.effort)}</span>` : ''}${log.reused ? '<span class="muted"> · cached</span>' : ''}${log.route ? `<span class="muted route-note"> · ${esc(routeLabel(log.route))}</span>` : ''}`}</td>
               <td data-label="Tokens" class="mono small token-cell">${isAdmin
                 ? '<span class="muted">—</span>'
-                : `↑ ${fmtNum(log.inputTokens || 0)} · ↓ ${fmtNum(log.outputTokens || 0)}${log.savedTokens ? ` · ♻ ${fmtNum(log.savedTokens)} saved` : ''}${log.cachedTokens ? ` · ⚡ ${fmtNum(log.cachedTokens)}` : ''}`}</td>
+                : `↑ ${fmtNum(log.inputTokens || 0)} · ↓ ${fmtNum(log.outputTokens || 0)}${log.savedTokens ? ` · ♻ ${fmtNum(log.savedTokens)} saved${log.compacted ? ' (compacted)' : ''}` : ''}${log.cachedTokens ? ` · ⚡ ${fmtNum(log.cachedTokens)}` : ''}`}</td>
               <td data-label="Latency" class="mono muted">${isAdmin ? '—' : esc(fmtLatency(log.ms))}</td>
               <td data-label="Status"><span class="badge ${isAdmin ? 'ok' : (log.ok ? 'ok' : 'err')}"><i></i>${isAdmin ? 'Admin' : (log.ok ? 'OK' : 'Error')}</span></td>
               <td data-label="Detail" class="detail-cell" title="${esc(isAdmin ? log.detail : (log.message || ''))}">${esc(isAdmin ? (log.detail || log.action || '') : (log.message || ''))}</td>
@@ -3032,6 +3032,7 @@ function bubbleHTML(message, index) {
   if (message.model) chips.push(`<span class="msg-chip">${esc(message.model)}</span>`);
   if (message.effort) chips.push(`<span class="msg-chip">${esc(message.effort)} effort</span>`);
   if (message.reused) chips.push('<span class="msg-chip">cached chat</span>');
+  if (message.compacted) chips.push('<span class="msg-chip route">compacted history</span>');
   const routeChip = routeLabel(message.route);
   if (routeChip) chips.push(`<span class="msg-chip route">${esc(routeChip)}</span>`);
 
@@ -3231,6 +3232,7 @@ async function sendChat() {
           assistant.effort = event.effort || null;
           assistant.reused = Boolean(event.reused);
           assistant.route = event.route || null;
+          assistant.compacted = Boolean(event.compacted);
           if (route) {
             route.textContent = `Streaming via ${event.account || 'the pool'}${
               event.model ? ` · ${event.model}` : ''
@@ -3756,6 +3758,16 @@ function renderSettings() {
           <input type="checkbox" name="deleteConversations" ${settings.deleteConversations ? 'checked' : ''}>
           Delete conversations after each reply when reuse is off
         </label>
+        <div class="compact-box">
+          <label class="checkline">
+            <input type="checkbox" name="compactChats" ${settings.compactChats !== false ? 'checked' : ''}>
+            Smart compact — when a long chat must start fresh on an account, send a short AI-written summary of the older messages plus the latest ones instead of everything
+          </label>
+          <div class="compact-row">
+            <label class="field"><span>Compact above (characters)</span><input type="number" name="compactThreshold" min="8000" max="200000" step="1000" value="${esc(settings.compactThreshold ?? 24000)}"></label>
+            <label class="field"><span>Keep latest messages word-for-word</span><input type="number" name="compactKeep" min="2" max="20" value="${esc(settings.compactKeep ?? 6)}"></label>
+          </div>
+        </div>
 
         <div class="form-error hidden" id="settingsError"></div>
         <div class="card-actions">
@@ -3843,6 +3855,9 @@ function renderSettings() {
           requestTimeoutSeconds: Number(formData.get('requestTimeoutSeconds')),
           reuseConversations: formData.get('reuseConversations') === 'on',
           deleteConversations: formData.get('deleteConversations') === 'on',
+          compactChats: formData.get('compactChats') === 'on',
+          compactThreshold: Number(formData.get('compactThreshold')) || 24000,
+          compactKeep: Number(formData.get('compactKeep')) || 6,
         },
       });
       state.data.settings = result.settings;

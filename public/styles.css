@@ -5847,3 +5847,8 @@ body.on-playground { overflow: hidden; }
 @media (max-width: 420px) { .token-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } }
 .token-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
 .token-metrics > div { grid-column: auto !important; }
+.compact-box { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: 14px; background: var(--zc-bg-2); border: 1px solid var(--zc-border-soft); }
+.compact-box .checkline { margin: 0; }
+.compact-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.compact-row .field { margin: 0 !important; }
+@media (max-width: 560px) { .compact-row { grid-template-columns: 1fr; } }

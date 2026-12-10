@@ -405,3 +405,20 @@ DELETE /v1/history?user=<id>           forget remembered conversations
 Notes and remembered conversation text are encrypted on disk. Revoking a key
 deletes its memory and history. In the dashboard, **API keys → Memory** shows and
 edits every note, turns memory on/off per key and clears the key's chat history.
+
+## Chat reuse, smart compact and DeepSeek limits
+
+- **Chat reuse (Claude and DeepSeek):** when a request continues an earlier chat,
+  only the new message is sent upstream; the AI keeps the rest. DeepSeek chats
+  idle for 6+ days start fresh (DeepSeek stops continuing chats after 7 days).
+- **Smart compact (Settings → Routing):** when a chat must start fresh on an
+  account (first use, account switch, fallback, expired chat) and its history is
+  longer than the threshold (default 24,000 characters; always under DeepSeek's
+  ~40k input cap), the router sends a short AI-written summary of the older
+  messages plus the latest messages word-for-word. Summaries are cached per
+  conversation and only extended with new messages; if summarising fails, a
+  trimmed extract is used so replies are never blocked.
+- **DeepSeek daily limit:** "use limit has been reached" puts that account to
+  rest until DeepSeek's quota resets (midnight China time) instead of retrying;
+  the next account or fallback model answers.
+- Tokens not resent thanks to reuse or compaction show as **♻ Saved**.
