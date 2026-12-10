@@ -2227,7 +2227,8 @@ function keysTable(keys) {
           <tr>
             <th>Name</th>
             <th>Key</th>
-            <th>Requests</th>
+            <th>Today</th>
+            <th>Tokens</th>
             <th>Memory</th>
             <th>Last used</th>
             <th>Created</th>
@@ -2241,12 +2242,14 @@ function keysTable(keys) {
             <tr>
               <td data-label="Name"><strong>${esc(key.name)}</strong></td>
               <td data-label="Key" class="mono small">${esc(key.prefix)}</td>
-              <td data-label="Requests" class="mono">${fmtNum(key.requests)}</td>
+              <td data-label="Today" class="mono">${fmtNum(key.usage?.dayRequests || 0)}${key.limits?.daily ? ` <span class="muted">/ ${fmtNum(key.limits.daily)}</span>` : ''}${key.limits?.models?.length ? ` <span class="mem-pill" title="${esc(key.limits.models.join(', '))}">${key.limits.models.length} model${key.limits.models.length === 1 ? '' : 's'}</span>` : ''}</td>
+              <td data-label="Tokens" class="mono small">↑ ${fmtNum(key.usage?.inputTokens || 0)} · ↓ ${fmtNum(key.usage?.outputTokens || 0)}${key.usage?.toolCalls ? ` <span class="muted">· ${fmtNum(key.usage.toolCalls)} tools</span>` : ''}</td>
               <td data-label="Memory">${key.memory === false ? '<span class="muted">off</span>' : `<span class="mem-pill">${fmtNum(key.memoryCount || 0)} saved</span>`}</td>
               <td data-label="Last used" class="muted">${esc(timeAgo(key.lastUsedAt))}</td>
               <td data-label="Created" class="muted">${esc(timeAgo(key.createdAt))}</td>
               <td data-label="Actions">
                 <div class="actions">
+                  <button class="act-btn" type="button" data-action="key-limits" data-id="${esc(key.id)}" title="Limits and usage" aria-label="Limits and usage">${ICON.sliders || ICON.edit}<span>Limits</span></button>
                   <button class="act-btn" type="button" data-action="key-memory" data-id="${esc(key.id)}" title="Memory and history" aria-label="Memory and history">${ICON.memory}<span>Memory</span></button>
                   <button class="act-btn act-danger" type="button" data-action="delete-key" data-id="${esc(key.id)}" title="Revoke key" aria-label="Revoke key">${ICON.trash}<span>Revoke</span></button>
                 </div>
@@ -2721,7 +2724,7 @@ function renderKeys() {
       <div class="endpoint-left">
         <span class="eyebrow"><span class="live-dot"></span> OpenAI base URL</span>
         <div class="endpoint-url mono">${esc(base)}</div>
-        <p>Use this as <code>baseURL</code> in any OpenAI SDK, then pass a key below.</p>
+        <p>OpenAI-compatible (with tool calling) at <code>/v1/chat/completions</code>, and Anthropic-compatible at <code>/v1/messages</code> for Claude Code.</p>
       </div>
       <button class="btn ghost" data-action="copy-base">${ICON.copy} Copy</button>
     </div>
@@ -2774,7 +2777,101 @@ reply = client.chat.completions.create(
 print(reply.choices[0].message.content)</pre>
       </div>
     </div>
+
+    <div class="grid-2">
+      <div class="card snippet-card">
+        <div class="card-head">
+          <div><h3>Claude Code</h3><p>Agent mode with tools (read, edit, run). Set these, then run <code>claude</code>.</p></div>
+        </div>
+        <pre># macOS / Linux
+export ANTHROPIC_BASE_URL="${esc(base.replace(/\/v1\/?$/, ''))}"
+export ANTHROPIC_AUTH_TOKEN="sk-zr-YOUR_KEY"
+export ANTHROPIC_MODEL="claude-sonnet-5-5"
+export ANTHROPIC_SMALL_FAST_MODEL="claude-haiku-5-5"
+claude
+
+# Windows PowerShell
+$env:ANTHROPIC_BASE_URL="${esc(base.replace(/\/v1\/?$/, ''))}"
+$env:ANTHROPIC_AUTH_TOKEN="sk-zr-YOUR_KEY"
+claude</pre>
+      </div>
+      <div class="card snippet-card">
+        <div class="card-head">
+          <div><h3>VS Code &amp; IDEs</h3><p>Cline, Roo Code, Continue, Kilo, Cursor… choose “OpenAI Compatible”.</p></div>
+        </div>
+        <pre>Provider:  OpenAI Compatible
+Base URL:  ${esc(base)}
+API key:   sk-zr-YOUR_KEY
+Model:     claude-sonnet-5-5   (or auto / a combo)
+
+Tool calling / agent mode: supported
+(tools are sent to the model and its calls
+ come back as normal tool_calls)</pre>
+      </div>
+    </div>
   `;
+}
+
+function openKeyLimits(key) {
+  const models = catalogModels();
+  const combos = state.data.settings.combos || [];
+  const chosen = new Set(key.limits?.models || []);
+  const usage = key.usage || {};
+  const option = (id, label, sub) => `<label class="lim-model"><input type="checkbox" value="${esc(id)}" ${chosen.has(id) ? 'checked' : ''}><span><strong>${esc(label)}</strong><small>${esc(sub)}</small></span></label>`;
+  openModal(
+    `
+    <div class="modal-head">
+      <div>
+        <h2>Limits · ${esc(key.name)}</h2>
+        <p>Control how much this key can use. Usage resets daily at 00:00 UTC.</p>
+      </div>
+      <button class="icon-btn" data-close aria-label="Close">${ICON.close}</button>
+    </div>
+    <form id="limitsForm" class="lim-form">
+      <div class="lim-stats">
+        <div><span>Today</span><strong>${fmtNum(usage.dayRequests || 0)}${key.limits?.daily ? ` / ${fmtNum(key.limits.daily)}` : ''}</strong><small>requests</small></div>
+        <div><span>Input</span><strong>${fmtNum(usage.inputTokens || 0)}</strong><small>tokens (all time)</small></div>
+        <div><span>Output</span><strong>${fmtNum(usage.outputTokens || 0)}</strong><small>tokens (all time)</small></div>
+        <div><span>Saved</span><strong>${fmtNum(usage.savedTokens || 0)}</strong><small>by chat reuse</small></div>
+        <div><span>Tool calls</span><strong>${fmtNum(usage.toolCalls || 0)}</strong><small>all time</small></div>
+        <div><span>Requests</span><strong>${fmtNum(key.requests || 0)}</strong><small>all time</small></div>
+      </div>
+      <label class="field"><span>Daily request limit (0 = no limit)</span><input type="number" id="limDaily" min="0" max="1000000" value="${esc(key.limits?.daily || 0)}"></label>
+      <div class="cf-label">Allowed models <span class="muted">— none ticked = all models</span></div>
+      <div class="lim-models">
+        ${combos.map((c) => option(`combo/${c.id}`, c.name, 'combo')).join('')}
+        ${models.map((m) => option(m.id, m.name || m.id, modelProviderLabel(m.id))).join('')}
+      </div>
+      <div class="form-error hidden" id="limError"></div>
+    </form>
+    <div class="modal-actions">
+      <button class="btn ghost" type="button" data-close>Cancel</button>
+      <button class="btn primary" type="submit" form="limitsForm">Save limits</button>
+    </div>
+  `,
+    {
+      wide: true,
+      onMount({ root, close }) {
+        $('#limitsForm', root).addEventListener('submit', async (event) => {
+          event.preventDefault();
+          const picked = [...root.querySelectorAll('.lim-model input:checked')].map((input) => input.value);
+          try {
+            await api(`/api/keys/${encodeURIComponent(key.id)}`, {
+              method: 'PATCH',
+              body: { limits: { daily: Number($('#limDaily', root).value) || 0, models: picked } },
+            });
+            close();
+            toast('Limits saved', 'success');
+            await refresh();
+          } catch (error) {
+            const box = $('#limError', root);
+            box.textContent = error.message;
+            box.classList.remove('hidden');
+          }
+        });
+      },
+    },
+  );
 }
 
 function openCreateKey() {
@@ -4181,6 +4278,11 @@ async function handleAction(action, button) {
         toast('Account removed', 'success');
         await refresh();
       }
+      return;
+    }
+    case 'key-limits': {
+      const key = state.data.keys.find((item) => item.id === button.dataset.id);
+      if (key) openKeyLimits(key);
       return;
     }
     case 'key-memory': {

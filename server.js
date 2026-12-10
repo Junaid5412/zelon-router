@@ -11,6 +11,7 @@ import { addBlockedIp, flush, getBlockedIps, initStore, paths, removeBlockedIp, 
 import { publicModelList } from './lib/models.js';
 import { handleMemoryApi } from './lib/memory.js';
 import { requireDangerConfirm } from './lib/confirm.js';
+import { handleAnthropicMessages } from './lib/anthropic.js';
 import { VERSION, RouterError } from './lib/util.js';
 import {
   ADMIN_COOKIE,
@@ -247,6 +248,11 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/v1/chat/completions' && method === 'POST') {
       return await handleChatCompletions(req, res);
+    }
+
+    // Anthropic Messages API (Claude Code, Anthropic SDKs).
+    if ((pathname === '/v1/messages' || pathname === '/v1/messages/count_tokens') && method === 'POST') {
+      return await handleAnthropicMessages(req, res, url);
     }
 
     // Per-key memory and history (each key only ever sees its own).

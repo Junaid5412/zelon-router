@@ -422,3 +422,39 @@ edits every note, turns memory on/off per key and clears the key's chat history.
   rest until DeepSeek's quota resets (midnight China time) instead of retrying;
   the next account or fallback model answers.
 - Tokens not resent thanks to reuse or compaction show as **♻ Saved**.
+
+## Agents: tool calling, Claude Code and IDEs
+
+Both client APIs support tool calling, so coding agents work end to end:
+
+- **OpenAI** `POST /v1/chat/completions` — `tools`, `tool_choice`, assistant
+  `tool_calls` and `role: "tool"` results; streaming and non-streaming; replies
+  with `finish_reason: "tool_calls"`.
+- **Anthropic** `POST /v1/messages` (+ `/v1/messages/count_tokens`) — `system`,
+  content blocks, `tools` with `input_schema`, `tool_use` / `tool_result`,
+  images and PDFs, Anthropic SSE events. Exact model versions sent by clients
+  (e.g. `claude-sonnet-4-5-2025…`) map to the newest available model of the
+  same family.
+
+How it works: web chats have no native tool API, so the router gives the model
+the tool list and a strict `<tool_call>{json}</tool_call>` format, turns what it
+writes into real tool calls, holds tool syntax back while streaming, and drops
+anything the model writes after its last call. Tool history is rendered back in
+the same format, so chat reuse continues the same upstream chat and each agent
+step only sends the new tool results.
+
+**Claude Code**
+
+```bash
+export ANTHROPIC_BASE_URL="https://your-router-host"
+export ANTHROPIC_AUTH_TOKEN="sk-zr-YOUR_KEY"
+export ANTHROPIC_MODEL="claude-sonnet-5-5"
+export ANTHROPIC_SMALL_FAST_MODEL="claude-haiku-5-5"
+claude
+```
+
+**VS Code (Cline, Roo Code, Continue, Kilo…) / Cursor** — provider "OpenAI
+Compatible", base URL `https://your-router-host/v1`, your key, a model id.
+
+**Per-key limits** (API keys → Limits): daily request limit and allowed models
+(combos allowed too); usage per key (today, tokens, saved, tool calls).
