@@ -2280,10 +2280,79 @@ function scheduleChatRender(force = false) {
     return;
   }
   if (chatRenderTimer) return;
-  chatRenderTimer = setTimeout(() => {
+  // Batch stream updates into one paint and only touch the reply being written.
+  chatRenderTimer = requestAnimationFrame(() => {
     chatRenderTimer = null;
-    renderChatMessages();
-  }, 60);
+    if (!patchStreamingBubble()) renderChatMessages();
+  });
+}
+
+// Update just the last (streaming) reply in place: no list rebuild, no
+// replayed animations, and code blocks keep their scroll position.
+function patchStreamingBubble() {
+  const wrap = $('#pgMessages');
+  if (!wrap) return false;
+  const index = state.chat.messages.length - 1;
+  const message = state.chat.messages[index];
+  const node = wrap.lastElementChild;
+  if (!message || message.role !== 'assistant' || !node?.classList.contains('assistant')) return false;
+  const bubble = node.querySelector('.bubble');
+  if (!bubble) return false;
+
+  const nearBottom = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 160;
+  const html = message.content
+    ? (message.error ? esc(message.content) : mdLite(message.content))
+    : '<span class="typing"><i></i><i></i><i></i></span>';
+  if (bubble.dataset.html === html) return true;
+
+  // Remember horizontal scroll of code blocks so long lines don't jump back.
+  const scrolls = [...bubble.querySelectorAll('pre')].map((pre) => pre.scrollLeft);
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  morphChildren(bubble, template.content);
+  bubble.dataset.html = html;
+  bubble.querySelectorAll('pre').forEach((pre, i) => {
+    if (scrolls[i]) pre.scrollLeft = scrolls[i];
+  });
+  if (nearBottom) wrap.scrollTop = wrap.scrollHeight;
+  return true;
+}
+
+// Minimal DOM morph: keep nodes that did not change, update text in place,
+// replace only what differs. Keeps the stream steady on slow phones.
+function morphChildren(target, source) {
+  const next = [...source.childNodes];
+  const current = [...target.childNodes];
+  for (let i = 0; i < next.length; i += 1) {
+    const want = next[i];
+    const have = current[i];
+    if (!have) {
+      target.appendChild(want);
+      continue;
+    }
+    if (have.nodeType !== want.nodeType || have.nodeName !== want.nodeName) {
+      target.replaceChild(want, have);
+      continue;
+    }
+    if (want.nodeType === Node.TEXT_NODE) {
+      if (have.nodeValue !== want.nodeValue) have.nodeValue = want.nodeValue;
+      continue;
+    }
+    if (want.nodeType === Node.ELEMENT_NODE) {
+      if (have.outerHTML === want.outerHTML) continue;
+      const sameAttrs =
+        have.attributes.length === want.attributes.length &&
+        [...want.attributes].every((attr) => have.getAttribute(attr.name) === attr.value);
+      if (!sameAttrs) {
+        target.replaceChild(want, have);
+        continue;
+      }
+      morphChildren(have, want);
+    }
+  }
+  for (let i = current.length - 1; i >= next.length; i -= 1) {
+    if (current[i]) target.removeChild(current[i]);
+  }
 }
 
 // Light, safe formatting for replies: everything is escaped first, then
@@ -2413,8 +2482,13 @@ function renderChatMessages() {
   }
 
   const nearBottom = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 140;
-  const grew = wrap.dataset.count !== String(state.chat.messages.length);
+  const previous = Number(wrap.dataset.count || 0);
+  const grew = previous !== state.chat.messages.length;
   wrap.innerHTML = state.chat.messages.map(bubbleHTML).join('');
+  // Only messages that are new get the entrance animation.
+  [...wrap.children].forEach((node, i) => {
+    if (i >= previous && grew) node.classList.add('enter');
+  });
   wrap.dataset.count = String(state.chat.messages.length);
   if (nearBottom || grew) wrap.scrollTop = wrap.scrollHeight;
 }

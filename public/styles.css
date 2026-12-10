@@ -4658,7 +4658,6 @@ pre,
   align-items: flex-start;
   gap: 12px;
   max-width: 100%;
-  animation: z-pop 0.22s ease both;
 }
 
 .pg-v2 .msg.user { justify-content: flex-end; }
@@ -5164,3 +5163,8 @@ td[data-label="Actions"] .actions {
   .msg-files .pg-file.image img { width: 110px; height: 110px; }
   .pg-attach { width: 38px; height: 38px; }
 }
+
+/* Entrance animation only for newly added messages (not on stream updates). */
+.pg-v2 .msg.enter { animation: z-pop 0.22s ease both; }
+.pg-v2 .pg-messages { overflow-anchor: none; }
+.pg-v2 .bubble pre { overscroll-behavior-x: contain; }
