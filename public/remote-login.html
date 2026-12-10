@@ -203,6 +203,11 @@
       .remote-stage, .remote-page.compact .remote-stage { min-height: 260px; }
       .remote-stage img, .remote-page.compact .remote-stage img { width:100%; max-width:100%; max-height:none; }
     }
+    /* The screen is an image: never let the browser drag or select it. */
+    #frame { -webkit-user-drag: none; user-drag: none; -webkit-touch-callout: none; cursor: default; }
+    .remote-stage.dragging #frame { cursor: grabbing; }
+    .drag-toggle[aria-pressed="true"] { background: rgba(217,119,87,.18) !important; border-color: rgba(217,119,87,.55) !important; color: #e48a68 !important; }
+    .drag-dot { position:absolute; width:30px; height:30px; margin:-15px 0 0 -15px; border-radius:50%; border:2px solid #e48a68; background: rgba(217,119,87,.18); pointer-events:none; }
   </style>
 </head>
 <body class="remote-page" id="remotePage">
@@ -227,13 +232,14 @@
           <p id="remoteHint">The screen below is a live Chrome window running on the router.</p>
         </div>
         <div class="remote-actions">
+          <button class="btn tiny ghost drag-toggle" id="dragBtn" type="button" aria-pressed="false" title="Drag mode: press and move to drag puzzle pieces and sliders">✋ Drag</button>
           <button class="btn tiny ghost" id="refreshBtn" type="button">Refresh</button>
           <button class="btn tiny ghost" id="cancelBtn" type="button">Cancel</button>
         </div>
       </div>
 
       <div class="remote-stage" id="stage">
-        <img id="frame" alt="Live Claude login window" tabindex="0">
+        <img id="frame" alt="Live Claude login window" tabindex="0" draggable="false">
         <div class="remote-overlay" id="overlay">
           <div class="login-icon"><span class="login-spinner"></span></div>
           <h2 id="overlayTitle">Starting Chrome…</h2>
